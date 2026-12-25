@@ -6,6 +6,15 @@ import 'store/ad_free.dart';
 /// --dart-define. The link is hidden without it.
 const kPrivacyUrl = String.fromEnvironment('PRIVACY_URL');
 
+/// Where people can ask for help, passed at build time like [kPrivacyUrl].
+/// Everyone can see it. The link is hidden without it.
+const kSupportEmail = String.fromEnvironment('SUPPORT_EMAIL');
+
+/// Opens a new email that names the app version, and nothing else.
+String supportLink(String email, String? version) =>
+    'mailto:$email?subject='
+    '${Uri.encodeComponent('FreeEdit${version == null ? '' : ' $version'}')}';
+
 /// Where a subscriber changes or cancels the subscription.
 const kManageAdFreeUrl =
     'https://play.google.com/store/account/subscriptions'

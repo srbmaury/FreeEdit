@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Clip;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -20,6 +20,8 @@ import 'package:freeedit/features/narration/voices.dart';
 import 'package:freeedit/features/projects/new_project.dart';
 import 'package:freeedit/features/tools/tool.dart';
 import 'package:freeedit/services/ads/ads.dart';
+import 'package:freeedit/services/licenses.dart';
+import 'package:freeedit/services/links.dart';
 import 'package:freeedit/services/store/ad_free.dart';
 import 'package:go_router/go_router.dart';
 import 'package:freeedit/services/media/media_api.g.dart';
@@ -115,6 +117,8 @@ class FakeHost extends MediaHost {
   Future<void> clearExport() async => status = null;
   @override
   Future<int> freeBytes() async => free;
+  @override
+  Future<String> appVersion() async => '1.2.0 (7)';
   @override
   Future<int> cacheBytes() async => 0;
   @override
@@ -949,6 +953,38 @@ void main() {
     await expectLater(tester, meetsGuideline(textContrastGuideline));
     handle.dispose();
     await finish(tester);
+  });
+
+  testWidgets('settings name the version and every licence', (tester) async {
+    registerLicenses();
+    await start(tester);
+    await tester.tap(find.byTooltip('Settings'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('Version 1.2.0 (7)'), 200);
+    // Neither has an address until the owner gives one.
+    expect(find.text('Privacy policy'), findsNothing);
+    expect(find.text('Contact support'), findsNothing);
+    await finish(tester);
+
+    final names = <String>{
+      await for (final l in LicenseRegistry.licenses) ...l.packages,
+    };
+    expect(
+      names,
+      containsAll([
+        'DeepFilterNet3 (noise removal model)',
+        'AndroidX Media3',
+        'Kotlin',
+        'Checker Framework',
+      ]),
+    );
+  });
+
+  test('a support email names only the app version', () {
+    expect(
+      supportLink('help@example.com', '1.2.0 (7)'),
+      'mailto:help@example.com?subject=FreeEdit%201.2.0%20(7)',
+    );
   });
 
   test('deleting a project only releases media nobody else uses', () async {

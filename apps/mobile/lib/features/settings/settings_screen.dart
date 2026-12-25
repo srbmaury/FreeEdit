@@ -20,6 +20,11 @@ final _adPrivacyProvider = FutureProvider.autoDispose(
   retry: (_, _) => null,
 );
 
+final _versionProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(mediaProvider).host.appVersion(),
+  retry: (_, _) => null,
+);
+
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -28,6 +33,7 @@ class SettingsScreen extends ConsumerWidget {
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
     final storage = ref.watch(_storageProvider).value;
+    final version = ref.watch(_versionProvider).value;
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: ListView(
@@ -112,13 +118,34 @@ class SettingsScreen extends ConsumerWidget {
             ),
           const SizedBox(height: 16),
           const Divider(),
+          if (kSupportEmail.isNotEmpty)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Contact support'),
+              subtitle: const Text(kSupportEmail),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => _open(context, supportLink(kSupportEmail, version)),
+            ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Open-source licenses'),
             trailing: const Icon(Icons.chevron_right),
-            onTap: () =>
-                showLicensePage(context: context, applicationName: 'FreeEdit'),
+            onTap: () => showLicensePage(
+              context: context,
+              applicationName: 'FreeEdit',
+              applicationVersion: version,
+            ),
           ),
+          if (version != null)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Text(
+                'Version $version',
+                style: context.text.bodySmall?.copyWith(
+                  color: context.fe.muted,
+                ),
+              ),
+            ),
         ],
       ),
     );
@@ -183,12 +210,12 @@ class _LinkButton extends StatelessWidget {
   final String url;
 
   @override
-  Widget build(BuildContext context) => TextButton(
-    onPressed: () async {
-      if (!await openLink(url) && context.mounted) {
-        showMessage(context, 'The link couldn’t be opened.');
-      }
-    },
-    child: Text(label),
-  );
+  Widget build(BuildContext context) =>
+      TextButton(onPressed: () => _open(context, url), child: Text(label));
+}
+
+Future<void> _open(BuildContext context, String url) async {
+  if (!await openLink(url) && context.mounted) {
+    showMessage(context, 'The link couldn’t be opened.');
+  }
 }

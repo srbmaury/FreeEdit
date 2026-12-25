@@ -322,6 +322,9 @@ abstract class MediaHost {
   void open(String uri, String mimeType);
 
   int freeBytes();
+
+  /// Such as "1.2.0 (7)", to put in a problem report.
+  String appVersion();
   @async
   int cacheBytes();
   @async
