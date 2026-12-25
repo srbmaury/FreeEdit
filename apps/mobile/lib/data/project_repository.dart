@@ -124,12 +124,28 @@ class ProjectRepository {
     if (rows.any((r) => _tryDecode(r.doc) == null)) return const [];
     Set<String> uris(Iterable<ProjectRow> list) => {
       for (final r in list)
-        for (final s in _decode(r.doc).sources) s.uri,
+        for (final uri in _uris(_decode(r.doc))) uri,
     };
     return uris(rows.where((r) => r.id == id))
         .difference(uris(rows.where((r) => r.id != id)))
         .toList();
   });
+
+  static Iterable<String> _uris(EditDoc doc) => doc.sources
+      .map((s) => s.uri)
+      .followedBy(doc.narrations.map((n) => n.uri));
+
+  /// Narration every project uses, or null if a project can't be read.
+  Future<List<String>?> narrationUris() async {
+    final docs = [
+      for (final r in await _db.select(_db.projects).get()) _tryDecode(r.doc),
+    ];
+    if (docs.contains(null)) return null;
+    return [
+      for (final d in docs)
+        for (final n in d!.narrations) n.uri,
+    ];
+  }
 
   Future<Map<String, String>> settings() async => {
     for (final r in await _db.select(_db.settings).get()) r.key: r.value,

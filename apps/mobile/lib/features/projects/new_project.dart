@@ -18,7 +18,7 @@ Future<void> startProject(
   Tool? tool,
 }) async {
   final kind = switch (tool) {
-    Tool.silence || Tool.volume => await _askKind(context),
+    Tool.silence || Tool.volume || Tool.narration => await _askKind(context),
     _ => PickKind.video,
   };
   if (kind == null || !context.mounted) return;

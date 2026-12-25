@@ -39,19 +39,29 @@ extension Timeline on EditDoc {
     );
   }
 
-  /// Replaces clips and keeps every text attached to the footage it covered.
-  /// Text whose footage was removed entirely is removed with it.
+  /// Replaces clips and keeps every text and narration attached to the footage
+  /// it covered. If all of that footage is removed, it is removed too.
   EditDoc withClips(List<Clip> next) {
     if (next.isEmpty) {
       throw const EditException('A project needs at least one clip.');
     }
     final result = copyWith(clips: EditDoc.fitFades(next));
     return result.copyWith(
-      texts: [for (final text in texts) ?_follow(text, result)],
+      texts: [
+        for (final t in texts)
+          if (_follow(t.startUs, t.endUs, result) case (final start, final end))
+            t.copyWith(startUs: start, endUs: end),
+      ],
+      narrations: [
+        for (final n in narrations)
+          if (_follow(n.startUs, n.endUs, result) case (final start, _))
+            n.copyWith(startUs: start),
+      ],
     );
   }
 
-  TextItem? _follow(TextItem text, EditDoc next) {
+  /// Where the footage shown between two times ends up in [next].
+  (int, int)? _follow(int startUs, int endUs, EditDoc next) {
     int? start, end;
     var oldStart = 0;
     for (var i = 0; i < clips.length; i++) {
@@ -61,8 +71,8 @@ extension Timeline on EditDoc {
           oldStart +
           clip.durationUs -
           (i + 1 < clips.length ? clips[i + 1].fadeUs : 0);
-      final from = text.startUs > oldStart ? text.startUs : oldStart;
-      final to = text.endUs < oldEnd ? text.endUs : oldEnd;
+      final from = startUs > oldStart ? startUs : oldStart;
+      final to = endUs < oldEnd ? endUs : oldEnd;
       if (from < to) {
         final srcFrom = clip.inUs + ((from - oldStart) * clip.speed).round();
         final srcTo = clip.inUs + ((to - oldStart) * clip.speed).round();
@@ -85,7 +95,7 @@ extension Timeline on EditDoc {
       oldStart = oldEnd;
     }
     if (start == null || end == null || end <= start) return null;
-    return text.copyWith(startUs: start, endUs: end);
+    return (start, end);
   }
 
   /// Pieces cut from a clip keep its id as a prefix ("a", "a/1", "a/2").

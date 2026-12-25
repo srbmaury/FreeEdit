@@ -7,6 +7,7 @@ import 'package:freeedit/domain/project.dart';
 import 'package:freeedit/domain/silence.dart';
 import 'package:freeedit/domain/srt.dart';
 import 'package:freeedit/domain/timeline.dart';
+import 'package:freeedit/services/media/media_engine.dart';
 
 const s = 1000000;
 
@@ -113,6 +114,33 @@ void main() {
     );
     final back = faded(moved, 1, 0).texts.single;
     expect((back.startUs, back.endUs), (11 * s, 13 * s));
+  });
+
+  test('narration follows its footage and ends with the project', () {
+    const n = Narration(
+      id: 'n',
+      uri: 'file:///n.wav',
+      text: 'Hi',
+      voice: 'v',
+      durationUs: 4 * s,
+      startUs: 11 * s,
+    );
+    final doc = two().copyWith(narrations: [n]);
+    expect(doc.durationUs, 16 * s);
+    expect(doc.trim(0, 4 * s, 10 * s).narrations.single.startUs, 7 * s);
+    expect(doc.trim(0, 4 * s, 10 * s).narrations.single.durationUs, 4 * s);
+    expect(doc.deleteClip(1).narrations, isEmpty);
+    // The footage under its first two seconds goes, so it starts at the cut.
+    final cut = doc.removeFromClip(1, [(start: s, end: 3 * s)]);
+    expect(cut.narrations.single.startUs, 11 * s);
+    final late = doc.copyWith(narrations: [n.copyWith(startUs: 14 * s)]);
+    expect(MediaEngine.plan(late).narrations.single.durationUs, 2 * s);
+    final back = EditDoc.fromJson(
+      (jsonDecode(jsonEncode(doc.toJson())) as Map).cast(),
+    );
+    expect(back.narrations.single.toJson(), n.toJson());
+    final old = doc.toJson()..remove('narrations');
+    expect(EditDoc.fromJson(old).narrations, isEmpty);
   });
 
   test('removing quiet sections leaves the rest in order', () {

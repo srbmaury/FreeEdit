@@ -303,12 +303,71 @@ class TextItem {
   }
 }
 
+/// Speech made from [text], stored in the app's own folder.
+class Narration {
+  const Narration({
+    required this.id,
+    required this.uri,
+    required this.text,
+    required this.voice,
+    required this.durationUs,
+    required this.startUs,
+    this.rate = 1,
+    this.volume = 1,
+  });
+
+  final String id;
+  final String uri;
+  final String text;
+  final String voice;
+  final int durationUs;
+  final int startUs;
+  final double rate;
+  final double volume;
+
+  int get endUs => startUs + durationUs;
+
+  Narration copyWith({int? startUs, double? volume}) => Narration(
+    id: id,
+    uri: uri,
+    text: text,
+    voice: voice,
+    durationUs: durationUs,
+    startUs: startUs ?? this.startUs,
+    rate: rate,
+    volume: volume ?? this.volume,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'uri': uri,
+    'text': text,
+    'voice': voice,
+    'durationUs': durationUs,
+    'startUs': startUs,
+    'rate': rate,
+    'volume': volume,
+  };
+
+  factory Narration.fromJson(Map<String, Object?> j) => Narration(
+    id: _str(j['id'], 'narration id'),
+    uri: _str(j['uri'], 'narration file'),
+    text: _str(j['text'], 'narration text'),
+    voice: _str(j['voice'], 'voice'),
+    durationUs: _int(j['durationUs'], 'narration length', min: 1),
+    startUs: _int(j['startUs'], 'narration start'),
+    rate: _num(j['rate'], 'narration speed', .5, 2),
+    volume: _num(j['volume'], 'narration volume', 0, 2),
+  );
+}
+
 /// The non-destructive edit. Originals are only ever referenced by URI.
 class EditDoc {
   const EditDoc({
     this.sources = const [],
     this.clips = const [],
     this.texts = const [],
+    this.narrations = const [],
     this.ratio = CanvasRatio.original,
     this.fit = FitMode.fit,
   });
@@ -316,6 +375,7 @@ class EditDoc {
   final List<MediaSource> sources;
   final List<Clip> clips;
   final List<TextItem> texts;
+  final List<Narration> narrations;
   final CanvasRatio ratio;
   final FitMode fit;
 
@@ -352,7 +412,9 @@ class EditDoc {
       sources.firstWhere((s) => s.id == clip.sourceId);
 
   bool get hasVideo => clips.any((c) => source(c).hasVideo);
-  bool get hasAudio => clips.any((c) => source(c).hasAudio && c.volume > 0);
+  bool get hasAudio =>
+      clips.any((c) => source(c).hasAudio && c.volume > 0) ||
+      narrations.any((n) => n.volume > 0);
 
   /// Largest canvas supported by the sources without upscaling.
   ({int width, int height}) get canvas {
@@ -382,12 +444,14 @@ class EditDoc {
     List<MediaSource>? sources,
     List<Clip>? clips,
     List<TextItem>? texts,
+    List<Narration>? narrations,
     CanvasRatio? ratio,
     FitMode? fit,
   }) => EditDoc(
     sources: sources ?? this.sources,
     clips: clips ?? this.clips,
     texts: texts ?? this.texts,
+    narrations: narrations ?? this.narrations,
     ratio: ratio ?? this.ratio,
     fit: fit ?? this.fit,
   );
@@ -397,6 +461,7 @@ class EditDoc {
     'sources': [for (final s in sources) s.toJson()],
     'clips': [for (final c in clips) c.toJson()],
     'texts': [for (final t in texts) t.toJson()],
+    'narrations': [for (final n in narrations) n.toJson()],
     'ratio': ratio.name,
     'fit': fit.name,
   };
@@ -415,6 +480,7 @@ class EditDoc {
       sources: list('sources', MediaSource.fromJson),
       clips: fitFades(list('clips', Clip.fromJson)),
       texts: list('texts', TextItem.fromJson),
+      narrations: list('narrations', Narration.fromJson),
       ratio: _enum(CanvasRatio.values, j['ratio']),
       fit: _enum(FitMode.values, j['fit']),
     );

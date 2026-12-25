@@ -31,6 +31,7 @@ class MediaHostImpl(
     private val events = MediaEvents(engine.dartExecutor.binaryMessenger)
     private val onExport: (ExportEvent) -> Unit = { send { events.onExport(it) } }
     private var preview: PreviewEngine? = null
+    private val speech = SpeechEngine(activity)
 
     init {
         Exports.listener = onExport
@@ -148,6 +149,40 @@ class MediaHostImpl(
         preview = null
     }
 
+    override suspend fun voices(): List<SpeechVoice> = speech.voices()
+
+    override suspend fun speak(text: String, voice: String, rate: Double): SpeechResult {
+        copies.mkdirs()
+        val file = File(copies, "$NARRATION${UUID.randomUUID()}.wav")
+        try {
+            speech.generate(text, voice, rate, file)
+        } catch (e: IOException) {
+            throw FlutterError("speech", e.message)
+        }
+        return background {
+            val uri = Uri.fromFile(file)
+            try {
+                SpeechResult(uri.toString(), MediaFiles.probe(activity, uri).durationUs)
+            } catch (e: Exception) {
+                file.delete()
+                throw IOException("This voice made no sound. Try another voice.")
+            }
+        }
+    }
+
+    override fun stopSpeaking() = speech.stop()
+
+    override fun openVoiceSettings() = launch(Intent("com.android.settings.TTS_SETTINGS"))
+
+    override fun keepNarrations(uris: List<String>) {
+        val keep = uris.mapNotNull { Uri.parse(it).path }.toSet()
+        val old = System.currentTimeMillis() - 60 * 60 * 1000
+        io.execute {
+            copies.listFiles { f -> f.name.startsWith(NARRATION) && f.lastModified() < old && f.path !in keep }
+                ?.forEach { it.delete() }
+        }
+    }
+
     override fun startExport(request: ExportRequest) {
         preview?.suspend()
         askToNotify()
@@ -182,7 +217,7 @@ class MediaHostImpl(
         try {
             activity.startActivity(intent)
         } catch (e: RuntimeException) {
-            throw FlutterError("open", "No app on this phone can open this file.")
+            throw FlutterError("open", "No app on this phone can open this.")
         }
     }
 
@@ -218,6 +253,11 @@ class MediaHostImpl(
         if (Exports.listener === onExport) Exports.listener = null
         preview?.release()
         preview = null
+        speech.release()
         io.shutdown()
+    }
+
+    private companion object {
+        const val NARRATION = "narration-"
     }
 }

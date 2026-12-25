@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:freeedit/domain/project.dart';
@@ -202,6 +203,35 @@ void main() {
   EditDoc fade(EditDoc doc, int index, int us) =>
       doc.updateClip(index, (c) => c.copyWith(fadeUs: us));
 
+  Future<List<PreviewState>> playToEnd(EditDoc doc, List<int> seeks) async {
+    await host.createPreview();
+    final states = <PreviewState>[];
+    final sub = engine.previewStates.listen(states.add);
+    await host.setPreview(MediaEngine.plan(doc), 0);
+    for (final at in seeks) {
+      await host.seek(at);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    await host.play();
+    final until = DateTime.now().add(const Duration(seconds: 20));
+    while (!states.any((p) => p.ended || p.error != null) &&
+        DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    // Playing again starts over.
+    final played = states.length;
+    await host.play();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final again = states.skip(played).toList();
+    await sub.cancel();
+    await host.releasePreview();
+    expect(states.map((p) => p.error).nonNulls, isEmpty);
+    expect(states.any((p) => p.ended), true);
+    expect(states[played - 1].positionUs, closeTo(doc.durationUs, 150000));
+    expect(again.any((p) => p.playing && p.positionUs < 1 * s), true);
+    return states;
+  }
+
   testWidgets('crossfades picture and sound', (_) async {
     final doc = fade(await open(['red.mp4', 'blue.mp4']), 1, 2 * s);
     expect(doc.durationUs, 6 * s);
@@ -239,6 +269,74 @@ void main() {
   testWidgets('crossfades recordings that are only sound', (_) async {
     final doc = fade(await open(['voice.m4a', 'voice.m4a']), 1, 1 * s);
     expectDone(await export(doc, audioOnly: true), doc);
+  });
+
+  testWidgets('speaks and mixes narration', (_) async {
+    final voices = await host.voices();
+    expect(voices, isNotEmpty, reason: 'No offline voice on this device');
+    expect(voices.map((v) => v.id).toSet(), hasLength(voices.length));
+    debugPrint(
+      'voices: ${voices.length}, first ${voices.first.id} '
+      '${voices.first.languageName}',
+    );
+    const text = 'This is a test of narration on the phone.';
+    final slow = await host.speak(text, voices.first.id, .75);
+    final speech = await host.speak(text, voices.first.id, 1);
+    expect(speech.durationUs, inInclusiveRange(1 * s, 6 * s));
+    expect(slow.durationUs, greaterThan(speech.durationUs * 1.1));
+    Narration at(int us, {double volume = 1}) => Narration(
+      id: '$us',
+      uri: speech.uri,
+      text: text,
+      voice: voices.first.id,
+      durationUs: speech.durationUs,
+      startUs: us,
+      volume: volume,
+    );
+
+    Future<double Function(double, double)> loudness(
+      EditDoc doc, {
+      bool audioOnly = false,
+    }) async {
+      final e = await export(doc, audioOnly: audioOnly);
+      expectDone(e, doc);
+      final db = await host.loudness(e.outputUri!, kLoudnessWindowUs);
+      return (from, to) => db
+          .sublist((from * 50).round(), (to * 50).round())
+          .reduce((a, b) => a > b ? a : b);
+    }
+
+    // On a video without sound, only the narration is heard.
+    final silent = await open(['silent.mp4', 'silent.mp4']);
+    final one = await loudness(silent.copyWith(narrations: [at(2 * s)]));
+    expect(one(0, 1.9), lessThan(-60));
+    expect(one(2, 4), greaterThan(-30));
+    // Overlapping, quieter, and cut off by the end.
+    final two = await loudness(
+      silent.copyWith(
+        narrations: [at(2 * s), at(3 * s, volume: .5), at(5 * s)],
+      ),
+    );
+    expect(two(5, 5.9), greaterThan(-30));
+    // It is added to the original sound, and to sound-only exports.
+    final talk = await open(['talk.mp4']);
+    final mixed = await loudness(
+      talk.copyWith(narrations: [at(3100000)]),
+      audioOnly: true,
+    );
+    expect(mixed(3.2, 4.8), greaterThan(-30));
+
+    await playToEnd(silent.copyWith(narrations: [at(2 * s)]), [
+      5 * s,
+      1 * s,
+      4 * s,
+    ]);
+    await host.releaseUris([speech.uri, slow.uri]);
+    expect(await host.canRead(speech.uri), false);
+    await expectLater(
+      host.speak(text, 'no such voice', 1),
+      throwsA(isA<PlatformException>()),
+    );
   });
 
   testWidgets('saves only the sound', (_) async {
@@ -283,35 +381,6 @@ void main() {
     expect(e.phase, ExportPhase.failed);
     expect(e.errorCode, 'missing');
   });
-
-  Future<List<PreviewState>> playToEnd(EditDoc doc, List<int> seeks) async {
-    await host.createPreview();
-    final states = <PreviewState>[];
-    final sub = engine.previewStates.listen(states.add);
-    await host.setPreview(MediaEngine.plan(doc), 0);
-    for (final at in seeks) {
-      await host.seek(at);
-      await Future<void>.delayed(const Duration(milliseconds: 300));
-    }
-    await host.play();
-    final until = DateTime.now().add(const Duration(seconds: 20));
-    while (!states.any((p) => p.ended || p.error != null) &&
-        DateTime.now().isBefore(until)) {
-      await Future<void>.delayed(const Duration(milliseconds: 100));
-    }
-    // Playing again starts over.
-    final played = states.length;
-    await host.play();
-    await Future<void>.delayed(const Duration(seconds: 1));
-    final again = states.skip(played).toList();
-    await sub.cancel();
-    await host.releasePreview();
-    expect(states.map((p) => p.error).nonNulls, isEmpty);
-    expect(states.any((p) => p.ended), true);
-    expect(states[played - 1].positionUs, closeTo(doc.durationUs, 150000));
-    expect(again.any((p) => p.playing && p.positionUs < 1 * s), true);
-    return states;
-  }
 
   testWidgets('previews, seeks and plays to the end', (_) async {
     final doc = (await open(['talk.mp4', 'portrait.mp4']))

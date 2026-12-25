@@ -93,10 +93,45 @@ class PlanText {
   bool bold;
 }
 
+class PlanNarration {
+  PlanNarration({
+    required this.uri,
+    required this.sourceDurationUs,
+    required this.startUs,
+    required this.durationUs,
+    required this.volume,
+  });
+  String uri;
+  int sourceDurationUs;
+  int startUs;
+
+  /// Shorter than the recording when the project ends first.
+  int durationUs;
+  double volume;
+}
+
+class SpeechVoice {
+  SpeechVoice({
+    required this.id,
+    required this.language,
+    required this.languageName,
+  });
+  String id;
+  String language;
+  String languageName;
+}
+
+class SpeechResult {
+  SpeechResult({required this.uri, required this.durationUs});
+  String uri;
+  int durationUs;
+}
+
 class EditPlan {
   EditPlan({
     required this.clips,
     required this.texts,
+    required this.narrations,
     required this.width,
     required this.height,
     required this.fill,
@@ -105,6 +140,7 @@ class EditPlan {
   });
   List<PlanClip> clips;
   List<PlanText> texts;
+  List<PlanNarration> narrations;
   int width;
   int height;
   bool fill;
@@ -222,6 +258,17 @@ abstract class MediaHost {
   void pause();
   void seek(int positionUs);
   void releasePreview();
+
+  /// The phone's voices that work without the internet, its default first.
+  @async
+  List<SpeechVoice> voices();
+  @async
+  SpeechResult speak(String text, String voice, double rate);
+  void stopSpeaking();
+  void openVoiceSettings();
+
+  /// Deletes older narration that no project uses any more.
+  void keepNarrations(List<String> uris);
 
   void startExport(ExportRequest request);
   void cancelExport(String jobId);
