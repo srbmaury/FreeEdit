@@ -593,6 +593,7 @@ class SpeechVoice {
     required this.id,
     required this.language,
     required this.languageName,
+    this.name,
   });
 
   String id;
@@ -601,8 +602,11 @@ class SpeechVoice {
 
   String languageName;
 
+  /// Null when the phone only has a code for it.
+  String? name;
+
   List<Object?> _toList() {
-    return <Object?>[id, language, languageName];
+    return <Object?>[id, language, languageName, name];
   }
 
   Object encode() {
@@ -615,6 +619,7 @@ class SpeechVoice {
       id: result[0]! as String,
       language: result[1]! as String,
       languageName: result[2]! as String,
+      name: result[3] as String?,
     );
   }
 
@@ -629,7 +634,8 @@ class SpeechVoice {
     }
     return _deepEquals(id, other.id) &&
         _deepEquals(language, other.language) &&
-        _deepEquals(languageName, other.languageName);
+        _deepEquals(languageName, other.languageName) &&
+        _deepEquals(name, other.name);
   }
 
   @override
@@ -638,7 +644,7 @@ class SpeechVoice {
 
   @override
   String toString() {
-    return 'SpeechVoice(id: $id, language: $language, languageName: $languageName)';
+    return 'SpeechVoice(id: $id, language: $language, languageName: $languageName, name: $name)';
   }
 }
 
@@ -1573,6 +1579,27 @@ class MediaHost {
       pigeonVar_channelName,
       isNullValid: true,
     );
+  }
+
+  /// Saves a copy of speech where the user can find it. Returns the copy.
+  Future<String> saveSpeech(String uri, String fileName) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.saveSpeech$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[uri, fileName],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as String;
   }
 
   /// Deletes older narration that no project uses any more.

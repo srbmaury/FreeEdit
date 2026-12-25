@@ -98,6 +98,21 @@ final class MediaHostImpl: MediaHost {
     }
   }
 
+  func saveSpeech(uri: String, fileName: String) async throws -> String {
+    let speech = try MediaFiles.existing(uri)
+    // Copied first, because the project keeps the original.
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let copy = folder.appendingPathComponent(fileName)
+    do {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try FileManager.default.copyItem(at: speech, to: copy)
+    } catch {
+      throw mediaError("save", "The audio could not be saved to your phone.")
+    }
+    return try ExportEngine.toFiles(copy)
+  }
+
   func stopSpeaking() throws { speech.stop() }
 
   func openVoiceSettings() throws {

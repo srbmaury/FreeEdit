@@ -14,7 +14,7 @@
 | Silence removal | Yes | Yes, with a review of each section |
 | Colour filters | No | Warm, cool, mono |
 | Noise removal | Whole project, DeepFilterNet3 | Per clip or all clips, the same model and strengths, on the phone |
-| Narration (text to speech) | Nine English voices (Kokoro) | The phone's own offline voices and languages |
+| Narration (text to speech) | Nine English voices (Kokoro), WAV download | The phone's own offline voices and languages. Saved as WAV, or added to a project |
 | Hide areas (blur, pixelate, black) | Yes | Yes, up to 16 in a project |
 | Annotations | Icons, shapes, arrows, callouts, images, drawings, spotlights, clicks | Arrows, boxes, circles, highlights, spotlights |
 | Presenter inset, background replacement | Yes | No |

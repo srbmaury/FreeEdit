@@ -31,8 +31,8 @@ class EditorScreen extends ConsumerStatefulWidget {
   final String projectId;
   final Tool? tool;
 
-  /// Text written before the project was made, for [Tool.narration].
-  final String? narration;
+  /// Speech made before the project, for [Tool.narration].
+  final Narration? narration;
 
   @override
   ConsumerState<EditorScreen> createState() => _EditorScreenState();
@@ -41,7 +41,7 @@ class EditorScreen extends ConsumerStatefulWidget {
 class _EditorScreenState extends ConsumerState<EditorScreen>
     with WidgetsBindingObserver {
   late Tool? _tool = widget.tool;
-  late String? _narrationText = widget.narration;
+  late Narration? _readyNarration = widget.narration;
   TextItem? _text;
   Narration? _narration;
   Mark? _mark;
@@ -86,7 +86,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   void _close() {
     _editor.discardDraft();
     setState(() {
-      _narrationText = null;
+      _readyNarration = null;
       _tool = null;
       _text = null;
       _narration = null;
@@ -299,7 +299,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         id,
         key: ValueKey(_narration?.id),
         item: _narration,
-        text: _narrationText,
+        made: _readyNarration,
         onClose: _close,
       ),
       Tool.silence => SilencePanel(id, onClose: _close),

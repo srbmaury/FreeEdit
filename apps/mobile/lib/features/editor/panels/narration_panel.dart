@@ -13,17 +13,16 @@ import '../../../domain/project.dart';
 import '../../../services/media/media_api.g.dart' show SpeechVoice;
 import '../../../services/media/media_engine.dart';
 import '../editor_controller.dart';
+import '../../narration/voices.dart';
 import 'clip_panels.dart';
 import 'panel.dart';
-
-const int kMaxNarrationLength = 1000;
 
 class NarrationPanel extends ConsumerStatefulWidget {
   const NarrationPanel(
     this.projectId, {
     super.key,
     required this.item,
-    this.text,
+    this.made,
     required this.onClose,
   });
   final String projectId;
@@ -31,8 +30,8 @@ class NarrationPanel extends ConsumerStatefulWidget {
   /// Null adds new narration at the playhead.
   final Narration? item;
 
-  /// What new narration says to begin with.
-  final String? text;
+  /// Speech that is ready to be added.
+  final Narration? made;
   final VoidCallback onClose;
 
   @override
@@ -45,14 +44,12 @@ class _NarrationPanelState extends ConsumerState<NarrationPanel> {
     editorProvider(widget.projectId).notifier,
   );
   late final EditDoc _doc = ref.read(editorProvider(widget.projectId)).doc;
-  late final _text = TextEditingController(
-    text: widget.item?.text ?? widget.text,
-  );
+  late final _text = TextEditingController(text: _made?.text);
 
   /// What Apply saves. Null until speech was made.
-  late Narration? _made = widget.item;
+  late Narration? _made = widget.item ?? widget.made;
   late int _startUs = widget.item?.startUs ?? _freeStart();
-  late double _rate = widget.item?.rate ?? 1;
+  late double _rate = _made?.rate ?? 1;
   List<SpeechVoice>? _voices;
   SpeechVoice? _voice;
   bool _busy = false;
@@ -97,7 +94,7 @@ class _NarrationPanelState extends ConsumerState<NarrationPanel> {
     setState(() {
       _voices = voices;
       _voice =
-          voices.where((v) => v.id == widget.item?.voice).firstOrNull ??
+          voices.where((v) => v.id == _made?.voice).firstOrNull ??
           voices.firstOrNull;
     });
   }
@@ -212,11 +209,6 @@ class _NarrationPanelState extends ConsumerState<NarrationPanel> {
         made.text == text &&
         made.voice == _voice?.id &&
         made.rate == _rate;
-    final languages = {for (final v in voices) v.language: v.languageName};
-    final same = [
-      for (final v in voices)
-        if (v.language == _voice!.language) v,
-    ];
     final over = made == null ? 0 : made.endUs - _doc.durationUs;
     return ToolPanel(
       title: title,
@@ -249,7 +241,7 @@ class _NarrationPanelState extends ConsumerState<NarrationPanel> {
           key: const ValueKey('text'),
           controller: _text,
           readOnly: _busy,
-          autofocus: widget.item == null && widget.text == null,
+          autofocus: _made == null,
           minLines: 2,
           maxLines: 5,
           maxLength: kMaxNarrationLength,
@@ -261,44 +253,13 @@ class _NarrationPanelState extends ConsumerState<NarrationPanel> {
             error,
             style: context.text.bodySmall?.copyWith(color: context.fe.error),
           ),
-        if (languages.length > 1)
-          DropdownButtonFormField<String>(
-            initialValue: _voice!.language,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Language'),
-            items: [
-              for (final MapEntry(:key, :value) in languages.entries)
-                DropdownMenuItem(value: key, child: Text(value)),
-            ],
-            onChanged: _busy
-                ? null
-                : (l) => setState(
-                    () => _voice = voices.firstWhere((v) => v.language == l),
-                  ),
-          ),
-        if (same.length > 1)
-          ChoiceRow(
-            label: 'Voice',
-            options: {
-              for (final (i, v) in same.indexed) v.id: 'Voice ${i + 1}',
-            },
-            value: _voice!.id,
-            onChanged: (id) {
-              if (!_busy) {
-                setState(() => _voice = same.firstWhere((v) => v.id == id));
-              }
-            },
-          ),
-        LabeledSlider(
-          label: 'Speaking speed',
-          value: _rate,
-          min: .75,
-          max: 1.25,
-          divisions: 10,
-          format: (v) => '${v.toStringAsFixed(2)}×',
-          onChanged: (v) {
-            if (!_busy) setState(() => _rate = (v * 20).round() / 20);
-          },
+        VoiceFields(
+          voices: voices,
+          voice: _voice!,
+          rate: _rate,
+          enabled: !_busy,
+          onVoice: (v) => setState(() => _voice = v),
+          onRate: (r) => setState(() => _rate = r),
         ),
         if (current && !_busy) ...[
           OutlinedButton.icon(

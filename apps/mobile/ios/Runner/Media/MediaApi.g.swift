@@ -614,6 +614,8 @@ struct SpeechVoice: Hashable, CustomStringConvertible {
   var id: String
   var language: String
   var languageName: String
+  /// Null when the phone only has a code for it.
+  var name: String? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -621,11 +623,13 @@ struct SpeechVoice: Hashable, CustomStringConvertible {
     let id = pigeonVar_list[0] as! String
     let language = pigeonVar_list[1] as! String
     let languageName = pigeonVar_list[2] as! String
+    let name: String? = nilOrValue(pigeonVar_list[3])
 
     return SpeechVoice(
       id: id,
       language: language,
-      languageName: languageName
+      languageName: languageName,
+      name: name
     )
   }
   func toList() -> [Any?] {
@@ -633,13 +637,14 @@ struct SpeechVoice: Hashable, CustomStringConvertible {
       id,
       language,
       languageName,
+      name,
     ]
   }
   static func == (lhs: SpeechVoice, rhs: SpeechVoice) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MediaApiPigeonInternal.deepEquals(lhs.id, rhs.id) && MediaApiPigeonInternal.deepEquals(lhs.language, rhs.language) && MediaApiPigeonInternal.deepEquals(lhs.languageName, rhs.languageName)
+    return MediaApiPigeonInternal.deepEquals(lhs.id, rhs.id) && MediaApiPigeonInternal.deepEquals(lhs.language, rhs.language) && MediaApiPigeonInternal.deepEquals(lhs.languageName, rhs.languageName) && MediaApiPigeonInternal.deepEquals(lhs.name, rhs.name)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -647,10 +652,11 @@ struct SpeechVoice: Hashable, CustomStringConvertible {
     MediaApiPigeonInternal.deepHash(value: id, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: language, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: languageName, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: name, hasher: &hasher)
   }
 
   public var description: String {
-    return "SpeechVoice(id: \(String(describing: id)), language: \(String(describing: language)), languageName: \(String(describing: languageName)))"
+    return "SpeechVoice(id: \(String(describing: id)), language: \(String(describing: language)), languageName: \(String(describing: languageName)), name: \(String(describing: name)))"
   }
 }
 
@@ -1214,6 +1220,8 @@ protocol MediaHost {
   func speak(text: String, voice: String, rate: Double) async throws -> SpeechResult
   func stopSpeaking() throws
   func openVoiceSettings() throws
+  /// Saves a copy of speech where the user can find it. Returns the copy.
+  func saveSpeech(uri: String, fileName: String) async throws -> String
   /// Deletes older narration that no project uses any more.
   func keepNarrations(uris: [String]) throws
   func startExport(request: ExportRequest) throws
@@ -1486,6 +1494,25 @@ class MediaHostSetup {
       }
     } else {
       openVoiceSettingsChannel.setMessageHandler(nil)
+    }
+    /// Saves a copy of speech where the user can find it. Returns the copy.
+    let saveSpeechChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.saveSpeech\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      saveSpeechChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        let fileNameArg = args[1] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.saveSpeech(uri: uriArg, fileName: fileNameArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      saveSpeechChannel.setMessageHandler(nil)
     }
     /// Deletes older narration that no project uses any more.
     let keepNarrationsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.keepNarrations\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)

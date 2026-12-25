@@ -40,7 +40,7 @@ final class SpeechEngine {
       )
     }
     return voices.sorted { order($0) < order($1) }.map {
-      SpeechVoice(id: $0.identifier, language: $0.language, languageName: name($0))
+      SpeechVoice(id: $0.identifier, language: $0.language, languageName: name($0), name: $0.name)
     }
   }
 

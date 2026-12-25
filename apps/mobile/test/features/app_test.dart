@@ -13,6 +13,7 @@ import 'package:freeedit/domain/project.dart';
 import 'package:freeedit/features/editor/panels/marks_panel.dart';
 import 'package:freeedit/domain/timeline.dart';
 import 'package:freeedit/features/export/export_controller.dart';
+import 'package:freeedit/features/narration/voices.dart';
 import 'package:freeedit/features/projects/new_project.dart';
 import 'package:freeedit/features/tools/tool.dart';
 import 'package:freeedit/services/ads/ads.dart';
@@ -74,6 +75,13 @@ class FakeHost extends MediaHost {
       SpeechVoice(id: n, language: 'en-IN', languageName: 'English (India)'),
   ];
   final spoken = <(String, String, double)>[];
+  final savedSpeech = <(String, String)>[];
+  @override
+  Future<String> saveSpeech(String uri, String fileName) async {
+    savedSpeech.add((uri, fileName));
+    return 'content://saved';
+  }
+
   List<String>? kept;
   @override
   Future<List<SpeechVoice>> voices() async => installed;
@@ -322,7 +330,7 @@ void main() {
     await openNarration(tester);
     await tester.enterText(find.byType(TextField).first, ' Hello there. ');
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Voice 2'));
+    await tester.tap(find.text('Kiran'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Generate'));
     await tester.pumpAndSettle();
@@ -359,9 +367,7 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('narration starts with the text, then asks for media', (
-    tester,
-  ) async {
+  Future<void> writeNarration(WidgetTester tester) async {
     await start(tester);
     await tester.tap(find.text('Tools'));
     await tester.pumpAndSettle();
@@ -369,24 +375,83 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Narration'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField).last, 'Hello there.');
-    // Going back from the picker keeps the text.
+    await tester.enterText(find.byType(TextField), 'Hello there. Welcome!');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Generate'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('narration is saved as audio without a project', (tester) async {
+    await writeNarration(tester);
+    expect(host.plan!.clips.single.uri, 'file:///n1.wav');
+    await tester.tap(find.text('Save as audio'));
+    await tester.pumpAndSettle();
+    expect(host.savedSpeech, [('file:///n1.wav', 'Hello there.wav')]);
+    expect(find.text('Saved to Music/FreeEdit.'), findsOneWidget);
+    expect(await db.select(db.projects).get(), isEmpty);
+    // Speech that no longer matches can't be saved, and leaves nothing behind.
+    await tester.tap(find.text('Kiran'));
+    await tester.pumpAndSettle();
+    expect(find.text('Share audio'), findsNothing);
+    await tester.tap(find.text('Generate again'));
+    await tester.pumpAndSettle();
+    expect(host.spoken.last.$2, 'b');
+    expect(host.released, ['file:///n1.wav']);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(host.released, ['file:///n1.wav', 'file:///n2.wav']);
+    await finish(tester);
+  });
+
+  testWidgets('narration is added to a video', (tester) async {
+    await writeNarration(tester);
+    // Going back from the picker keeps everything.
     final files = host.picked;
     host.picked = [];
-    await tester.tap(find.text('Choose a video'));
+    await tester.tap(find.text('Add to a video'));
     await tester.pumpAndSettle();
-    expect(find.text('Hello there.'), findsOneWidget);
+    expect(find.text('Hello there. Welcome!'), findsOneWidget);
     host.picked = files;
-    await tester.tap(find.text('Choose a video'));
-    await tester.pumpAndSettle();
-    expect(find.text('Hello there.'), findsOneWidget);
-    expect(tester.testTextInput.isVisible, false);
-    await tester.tap(find.text('Generate'));
+    await tester.tap(find.text('Add to a video'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add to project'));
     await tester.pumpAndSettle();
-    expect((await saved()).narrations.single.text, 'Hello there.');
+    expect((await saved()).narrations.single.uri, 'file:///n1.wav');
+    expect(host.spoken, hasLength(1));
+    expect(host.released, isEmpty);
     await finish(tester);
+  });
+
+  test('voices and saved speech get names', () {
+    SpeechVoice voice(String id, [String? name, String language = 'en']) =>
+        SpeechVoice(
+          id: id,
+          language: language,
+          languageName: language,
+          name: name,
+        );
+    expect(voiceNames([voice('b'), voice('a'), voice('c', null, 'hi')]), {
+      'a': 'Robin',
+      'b': 'Kiran',
+      'c': 'Robin',
+    });
+    expect(voiceNames([voice('a', 'Eva'), voice('b', 'Eva')]).values, [
+      'Eva',
+      'Eva 2',
+    ]);
+    final many = voiceNames([for (var i = 10; i < 50; i++) voice('$i')]);
+    expect(many.values.toSet(), hasLength(40));
+
+    expect(narrationTitle(' Is A/B: good?\nYes. '), 'Is A B good');
+    expect(narrationTitle('Hi. Today we cook.'), 'Hi. Today we cook');
+    expect(narrationTitle('Version 2.5 is out. Try it.'), 'Version 2.5 is out');
+    expect(narrationTitle('...'), 'Narration');
+    expect(narrationTitle('नमस्ते दोस्तों।'), 'नमस्ते दोस्तों');
+    expect(narrationTitle('a' * 90), hasLength(40));
+    expect(
+      narrationTitle('Today I will show you how to edit a video on a phone'),
+      'Today I will show you how to edit',
+    );
   });
 
   Future<void> openTool(WidgetTester tester, String tool) async {
