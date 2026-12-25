@@ -529,6 +529,9 @@ data class EditPlan (
 /** Generated class from Pigeon that represents data sent in messages. */
 data class ExportRequest (
   val jobId: String,
+  val projectId: String,
+  /** Shown in the notification. */
+  val title: String,
   val plan: EditPlan,
   val fileName: String,
   val audioOnly: Boolean,
@@ -540,18 +543,22 @@ data class ExportRequest (
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): ExportRequest {
       val jobId = pigeonVar_list[0] as String
-      val plan = pigeonVar_list[1] as EditPlan
-      val fileName = pigeonVar_list[2] as String
-      val audioOnly = pigeonVar_list[3] as Boolean
-      val maxFps = pigeonVar_list[4] as Long
-      val videoBitrate = pigeonVar_list[5] as Long
-      val expectedDurationUs = pigeonVar_list[6] as Long
-      return ExportRequest(jobId, plan, fileName, audioOnly, maxFps, videoBitrate, expectedDurationUs)
+      val projectId = pigeonVar_list[1] as String
+      val title = pigeonVar_list[2] as String
+      val plan = pigeonVar_list[3] as EditPlan
+      val fileName = pigeonVar_list[4] as String
+      val audioOnly = pigeonVar_list[5] as Boolean
+      val maxFps = pigeonVar_list[6] as Long
+      val videoBitrate = pigeonVar_list[7] as Long
+      val expectedDurationUs = pigeonVar_list[8] as Long
+      return ExportRequest(jobId, projectId, title, plan, fileName, audioOnly, maxFps, videoBitrate, expectedDurationUs)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       jobId,
+      projectId,
+      title,
       plan,
       fileName,
       audioOnly,
@@ -568,12 +575,14 @@ data class ExportRequest (
       return true
     }
     val other = other as ExportRequest
-    return MediaApiPigeonUtils.deepEquals(this.jobId, other.jobId) && MediaApiPigeonUtils.deepEquals(this.plan, other.plan) && MediaApiPigeonUtils.deepEquals(this.fileName, other.fileName) && MediaApiPigeonUtils.deepEquals(this.audioOnly, other.audioOnly) && MediaApiPigeonUtils.deepEquals(this.maxFps, other.maxFps) && MediaApiPigeonUtils.deepEquals(this.videoBitrate, other.videoBitrate) && MediaApiPigeonUtils.deepEquals(this.expectedDurationUs, other.expectedDurationUs)
+    return MediaApiPigeonUtils.deepEquals(this.jobId, other.jobId) && MediaApiPigeonUtils.deepEquals(this.projectId, other.projectId) && MediaApiPigeonUtils.deepEquals(this.title, other.title) && MediaApiPigeonUtils.deepEquals(this.plan, other.plan) && MediaApiPigeonUtils.deepEquals(this.fileName, other.fileName) && MediaApiPigeonUtils.deepEquals(this.audioOnly, other.audioOnly) && MediaApiPigeonUtils.deepEquals(this.maxFps, other.maxFps) && MediaApiPigeonUtils.deepEquals(this.videoBitrate, other.videoBitrate) && MediaApiPigeonUtils.deepEquals(this.expectedDurationUs, other.expectedDurationUs)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.jobId)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.projectId)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.title)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.plan)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.fileName)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.audioOnly)
@@ -583,7 +592,7 @@ data class ExportRequest (
     return result
   }
   override fun toString(): String {
-    return "ExportRequest(jobId=$jobId, plan=$plan, fileName=$fileName, audioOnly=$audioOnly, maxFps=$maxFps, videoBitrate=$videoBitrate, expectedDurationUs=$expectedDurationUs)"
+    return "ExportRequest(jobId=$jobId, projectId=$projectId, title=$title, plan=$plan, fileName=$fileName, audioOnly=$audioOnly, maxFps=$maxFps, videoBitrate=$videoBitrate, expectedDurationUs=$expectedDurationUs)"
   }
 }
 
@@ -658,6 +667,51 @@ data class ExportEvent (
   }
   override fun toString(): String {
     return "ExportEvent(jobId=$jobId, phase=$phase, progress=$progress, outputUri=$outputUri, width=$width, height=$height, sizeBytes=$sizeBytes, durationUs=$durationUs, errorCode=$errorCode, message=$message)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class ExportStatus (
+  val projectId: String,
+  val audioOnly: Boolean,
+  val event: ExportEvent
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): ExportStatus {
+      val projectId = pigeonVar_list[0] as String
+      val audioOnly = pigeonVar_list[1] as Boolean
+      val event = pigeonVar_list[2] as ExportEvent
+      return ExportStatus(projectId, audioOnly, event)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      projectId,
+      audioOnly,
+      event,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as ExportStatus
+    return MediaApiPigeonUtils.deepEquals(this.projectId, other.projectId) && MediaApiPigeonUtils.deepEquals(this.audioOnly, other.audioOnly) && MediaApiPigeonUtils.deepEquals(this.event, other.event)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.projectId)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.audioOnly)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.event)
+    return result
+  }
+  override fun toString(): String {
+    return "ExportStatus(projectId=$projectId, audioOnly=$audioOnly, event=$event)"
   }
 }
 
@@ -763,6 +817,11 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          ExportStatus.fromList(it)
+        }
+      }
+      139.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           PreviewState.fromList(it)
         }
       }
@@ -807,8 +866,12 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is PreviewState -> {
+      is ExportStatus -> {
         stream.write(138)
+        writeValue(stream, value.toList())
+      }
+      is PreviewState -> {
+        stream.write(139)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -835,6 +898,12 @@ interface MediaHost {
   fun releasePreview()
   fun startExport(request: ExportRequest)
   fun cancelExport(jobId: String)
+  /**
+   * The running export, or a finished one that wasn't cleared. An export
+   * outlives the app's screen, so ask for it when the app opens.
+   */
+  fun exportStatus(): ExportStatus?
+  fun clearExport()
   fun share(uri: String, mimeType: String)
   fun open(uri: String, mimeType: String)
   fun freeBytes(): Long
@@ -1094,6 +1163,37 @@ interface MediaHost {
             val jobIdArg = args[0] as String
             val wrapped: List<Any?> = try {
               api.cancelExport(jobIdArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MediaApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.exportStatus$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.exportStatus())
+            } catch (exception: Throwable) {
+              MediaApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.clearExport$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.clearExport()
               listOf(null)
             } catch (exception: Throwable) {
               MediaApiPigeonUtils.wrapError(exception)

@@ -68,6 +68,8 @@ void main() {
     await host.startExport(
       ExportRequest(
         jobId: job,
+        projectId: 'p',
+        title: 'Test',
         plan: MediaEngine.plan(doc, shortSide: shortSide),
         fileName: 'freeedit-$job.${audioOnly ? 'm4a' : 'mp4'}',
         audioOnly: audioOnly,
@@ -184,6 +186,16 @@ void main() {
     );
     expect(e.phase, ExportPhase.cancelled);
     expectDone(await export(doc), doc);
+  });
+
+  testWidgets('remembers a finished export until it is cleared', (_) async {
+    final doc = await open(['silent.mp4']);
+    final e = await export(doc);
+    final status = await host.exportStatus();
+    expect(status!.projectId, 'p');
+    expect(status.event.outputUri, e.outputUri);
+    await host.clearExport();
+    expect(await host.exportStatus(), null);
   });
 
   testWidgets('explains a missing file', (_) async {

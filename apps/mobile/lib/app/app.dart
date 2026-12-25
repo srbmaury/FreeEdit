@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../design/theme.dart';
+import '../features/export/export_controller.dart';
 import '../services/ads/ads.dart';
 import 'providers.dart';
 import 'router.dart';
@@ -16,6 +17,19 @@ class FreeEditApp extends ConsumerStatefulWidget {
 
 class _FreeEditAppState extends ConsumerState<FreeEditApp> {
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showExport());
+  }
+
+  /// Returns to an export that went on after the app was closed.
+  Future<void> _showExport() async {
+    final project = await ref.read(exportProvider.notifier).restore();
+    if (project == null || !mounted) return;
+    unawaited(ref.read(routerProvider).push('/export/$project'));
+  }
+
+  @override
   Widget build(BuildContext context) {
     final settings = ref.watch(settingsProvider);
     // Consent and ads wait until the welcome screen is done.
@@ -25,10 +39,23 @@ class _FreeEditAppState extends ConsumerState<FreeEditApp> {
     return MaterialApp.router(
       title: 'FreeEdit',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const _NoStretch(),
       theme: feTheme(Brightness.light),
       darkTheme: feTheme(Brightness.dark),
       themeMode: settings.theme,
       routerConfig: ref.watch(routerProvider),
     );
   }
+}
+
+/// Android stretches a whole page when it is pulled past its end. That distorts
+/// tiles, video and ads, even on pages with nothing to scroll.
+class _NoStretch extends MaterialScrollBehavior {
+  const _NoStretch();
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }

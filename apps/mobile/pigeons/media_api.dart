@@ -105,6 +105,8 @@ class EditPlan {
 class ExportRequest {
   ExportRequest({
     required this.jobId,
+    required this.projectId,
+    required this.title,
     required this.plan,
     required this.fileName,
     required this.audioOnly,
@@ -113,6 +115,10 @@ class ExportRequest {
     required this.expectedDurationUs,
   });
   String jobId;
+  String projectId;
+
+  /// Shown in the notification.
+  String title;
   EditPlan plan;
   String fileName;
   bool audioOnly;
@@ -146,6 +152,13 @@ class ExportEvent {
   int? durationUs;
   String? errorCode;
   String? message;
+}
+
+class ExportStatus {
+  ExportStatus(this.projectId, this.audioOnly, this.event);
+  String projectId;
+  bool audioOnly;
+  ExportEvent event;
 }
 
 class PreviewState {
@@ -190,6 +203,11 @@ abstract class MediaHost {
 
   void startExport(ExportRequest request);
   void cancelExport(String jobId);
+
+  /// The running export, or a finished one that wasn't cleared. An export
+  /// outlives the app's screen, so ask for it when the app opens.
+  ExportStatus? exportStatus();
+  void clearExport();
 
   void share(String uri, String mimeType);
   void open(String uri, String mimeType);
