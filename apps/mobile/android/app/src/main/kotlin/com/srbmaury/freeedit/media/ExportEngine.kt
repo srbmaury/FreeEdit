@@ -81,7 +81,7 @@ class ExportEngine(
         current.transformer = transformer
         try {
             transformer.start(
-                PlanBuilder.build(request.plan, request.audioOnly, request.maxFps.toInt()),
+                PlanBuilder.build(context, request.plan, request.audioOnly, request.maxFps.toInt()),
                 current.file.path,
             )
             poll(current)

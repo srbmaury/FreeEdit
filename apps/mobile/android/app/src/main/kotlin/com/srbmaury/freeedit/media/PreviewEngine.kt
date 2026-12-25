@@ -95,7 +95,7 @@ class PreviewEngine(
                 producer.setSize(w, h)
                 attachSurface()
             }
-            p.setComposition(PlanBuilder.build(next), positionUs / 1000)
+            p.setComposition(PlanBuilder.build(context, next), positionUs / 1000)
             p.prepare()
             p.playWhenReady = play
         } catch (e: RuntimeException) {

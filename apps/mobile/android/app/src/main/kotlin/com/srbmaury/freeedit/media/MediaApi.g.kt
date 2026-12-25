@@ -339,6 +339,8 @@ data class PlanClip (
   val outUs: Long,
   val speed: Double,
   val volume: Double,
+  /** Share of the background noise to leave in, or null to leave the sound alone. */
+  val noiseKept: Double? = null,
   val look: String,
   val lookIntensity: Double
 )
@@ -351,9 +353,10 @@ data class PlanClip (
       val outUs = pigeonVar_list[3] as Long
       val speed = pigeonVar_list[4] as Double
       val volume = pigeonVar_list[5] as Double
-      val look = pigeonVar_list[6] as String
-      val lookIntensity = pigeonVar_list[7] as Double
-      return PlanClip(uri, sourceDurationUs, inUs, outUs, speed, volume, look, lookIntensity)
+      val noiseKept = pigeonVar_list[6] as Double?
+      val look = pigeonVar_list[7] as String
+      val lookIntensity = pigeonVar_list[8] as Double
+      return PlanClip(uri, sourceDurationUs, inUs, outUs, speed, volume, noiseKept, look, lookIntensity)
     }
   }
   fun toList(): List<Any?> {
@@ -364,6 +367,7 @@ data class PlanClip (
       outUs,
       speed,
       volume,
+      noiseKept,
       look,
       lookIntensity,
     )
@@ -376,7 +380,7 @@ data class PlanClip (
       return true
     }
     val other = other as PlanClip
-    return MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.sourceDurationUs, other.sourceDurationUs) && MediaApiPigeonUtils.deepEquals(this.inUs, other.inUs) && MediaApiPigeonUtils.deepEquals(this.outUs, other.outUs) && MediaApiPigeonUtils.deepEquals(this.speed, other.speed) && MediaApiPigeonUtils.deepEquals(this.volume, other.volume) && MediaApiPigeonUtils.deepEquals(this.look, other.look) && MediaApiPigeonUtils.deepEquals(this.lookIntensity, other.lookIntensity)
+    return MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.sourceDurationUs, other.sourceDurationUs) && MediaApiPigeonUtils.deepEquals(this.inUs, other.inUs) && MediaApiPigeonUtils.deepEquals(this.outUs, other.outUs) && MediaApiPigeonUtils.deepEquals(this.speed, other.speed) && MediaApiPigeonUtils.deepEquals(this.volume, other.volume) && MediaApiPigeonUtils.deepEquals(this.noiseKept, other.noiseKept) && MediaApiPigeonUtils.deepEquals(this.look, other.look) && MediaApiPigeonUtils.deepEquals(this.lookIntensity, other.lookIntensity)
   }
 
   override fun hashCode(): Int {
@@ -387,12 +391,13 @@ data class PlanClip (
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.outUs)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.speed)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.volume)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.noiseKept)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.look)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.lookIntensity)
     return result
   }
   override fun toString(): String {
-    return "PlanClip(uri=$uri, sourceDurationUs=$sourceDurationUs, inUs=$inUs, outUs=$outUs, speed=$speed, volume=$volume, look=$look, lookIntensity=$lookIntensity)"
+    return "PlanClip(uri=$uri, sourceDurationUs=$sourceDurationUs, inUs=$inUs, outUs=$outUs, speed=$speed, volume=$volume, noiseKept=$noiseKept, look=$look, lookIntensity=$lookIntensity)"
   }
 }
 

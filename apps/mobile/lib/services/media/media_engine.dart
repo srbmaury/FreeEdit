@@ -85,6 +85,7 @@ class MediaEngine implements MediaEvents {
             outUs: c.outUs,
             speed: c.speed,
             volume: c.volume,
+            noiseKept: c.noise.kept,
             look: c.look.name,
             lookIntensity: c.lookIntensity,
           ),

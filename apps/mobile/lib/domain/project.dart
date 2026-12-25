@@ -29,6 +29,25 @@ enum Look {
   final String label;
 }
 
+/// How much background noise to take out, in the web editor's steps.
+enum NoiseRemoval {
+  off('Off', null),
+  gentle('Gentle', 10),
+  natural('Natural', 18),
+  strong('Strong', 30),
+  strongest('Strongest', double.infinity);
+
+  const NoiseRemoval(this.label, this.decibels);
+  final String label;
+  final double? decibels;
+
+  /// Share of the original sound that stays, or null when switched off.
+  double? get kept => switch (decibels) {
+    null => null,
+    final db => math.pow(10, -db / 20).toDouble(),
+  };
+}
+
 T _enum<T extends Enum>(List<T> values, Object? name) => values.firstWhere(
   (v) => v.name == name,
   orElse: () => throw FormatException('Unknown value "$name"'),
@@ -121,6 +140,7 @@ class Clip {
     required this.outUs,
     this.speed = 1,
     this.volume = 1,
+    this.noise = NoiseRemoval.off,
     this.look = Look.original,
     this.lookIntensity = .5,
   });
@@ -131,6 +151,7 @@ class Clip {
   final int outUs;
   final double speed;
   final double volume;
+  final NoiseRemoval noise;
   final Look look;
   final double lookIntensity;
 
@@ -143,6 +164,7 @@ class Clip {
     int? outUs,
     double? speed,
     double? volume,
+    NoiseRemoval? noise,
     Look? look,
     double? lookIntensity,
   }) => Clip(
@@ -152,6 +174,7 @@ class Clip {
     outUs: outUs ?? this.outUs,
     speed: speed ?? this.speed,
     volume: volume ?? this.volume,
+    noise: noise ?? this.noise,
     look: look ?? this.look,
     lookIntensity: lookIntensity ?? this.lookIntensity,
   );
@@ -163,6 +186,7 @@ class Clip {
     'outUs': outUs,
     'speed': speed,
     'volume': volume,
+    'noise': noise.name,
     'look': look.name,
     'lookIntensity': lookIntensity,
   };
@@ -175,6 +199,8 @@ class Clip {
       outUs: _int(j['outUs'], 'clip end', min: 1),
       speed: _num(j['speed'], 'speed', .25, 4),
       volume: _num(j['volume'], 'volume', 0, 2),
+      // Missing from projects made before noise removal.
+      noise: _enum(NoiseRemoval.values, j['noise'] ?? 'off'),
       look: _enum(Look.values, j['look']),
       lookIntensity: _num(j['lookIntensity'], 'filter strength', 0, 1),
     );

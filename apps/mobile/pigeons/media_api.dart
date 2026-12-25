@@ -47,6 +47,7 @@ class PlanClip {
     required this.outUs,
     required this.speed,
     required this.volume,
+    this.noiseKept,
     required this.look,
     required this.lookIntensity,
   });
@@ -56,6 +57,9 @@ class PlanClip {
   int outUs;
   double speed;
   double volume;
+
+  /// Share of the background noise to leave in, or null to leave the sound alone.
+  double? noiseKept;
   String look;
   double lookIntensity;
 }
