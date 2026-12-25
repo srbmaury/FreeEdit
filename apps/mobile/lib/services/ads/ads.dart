@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import '../../app/providers.dart';
 import '../../design/theme.dart';
 
 /// Ad units. The defaults are Google's public test units; real ones are passed
@@ -46,6 +47,14 @@ class AdsService extends ChangeNotifier {
   bool _loading = false;
   bool ready = false;
   bool _started = false;
+  bool _disposed = false;
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _interstitial?.dispose();
+    super.dispose();
+  }
 
   /// Asks for consent where the law requires it, then starts the ads SDK.
   Future<void> start() async {
@@ -66,6 +75,7 @@ class AdsService extends ChangeNotifier {
   Future<void> _enableIfAllowed() async {
     if (!await ConsentInformation.instance.canRequestAds()) return;
     await MobileAds.instance.initialize();
+    if (_disposed) return;
     ready = true;
     notifyListeners();
   }
@@ -99,7 +109,11 @@ class AdsService extends ChangeNotifier {
         adLoadCallback: InterstitialAdLoadCallback(
           onAdLoaded: (ad) {
             _loading = false;
-            _interstitial = ad;
+            if (_disposed) {
+              unawaited(ad.dispose());
+            } else {
+              _interstitial = ad;
+            }
           },
           onAdFailedToLoad: (_) => _loading = false,
         ),
@@ -122,8 +136,9 @@ class AdsService extends ChangeNotifier {
   }
 }
 
-/// Null in tests, where no ad may load.
+/// Null for subscribers, and in tests, where no ad may load.
 final adsProvider = Provider<AdsService?>((ref) {
+  if (ref.watch(settingsProvider.select((s) => s.adFree))) return null;
   final ads = AdsService();
   ref.onDispose(ads.dispose);
   return ads;
@@ -131,13 +146,16 @@ final adsProvider = Provider<AdsService?>((ref) {
 
 /// A labelled native ad for the project feeds and finished exports. Takes no
 /// space until it loads.
-class NativeAdSlot extends StatelessWidget {
+class NativeAdSlot extends ConsumerWidget {
   const NativeAdSlot({super.key});
 
   // A loaded ad can't change colours, so each theme gets its own.
   @override
-  Widget build(BuildContext context) =>
-      _NativeAd(key: ValueKey(Theme.of(context).brightness));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ads = ref.watch(adsProvider);
+    if (ads == null) return const SizedBox.shrink();
+    return _NativeAd(key: ValueKey((ads, Theme.of(context).brightness)));
+  }
 }
 
 class _NativeAd extends ConsumerStatefulWidget {
