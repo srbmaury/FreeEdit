@@ -4,7 +4,7 @@
 
 - [ ] Play Console account and identity check. New personal accounts need 12 testers for 14 days in a row before production access.
 - [ ] Confirm the package name `com.srbmaury.freeedit`. It can't be changed after the first upload.
-- [ ] Upload key, in `apps/mobile/android/key.properties` (ignored by git).
+- [ ] Upload key, made once with `sh tool/make_upload_key.sh`. Keep a copy of `~/.freeedit/upload.jks` and its password outside the computer. Google holds the key that signs what users install, so a lost upload key can be replaced through Play Console.
 - [ ] AdMob app ID and ad units. Production IDs are never committed.
 - [ ] Consent message set up in AdMob.
 - [ ] Native ad unit set to image ads only. The compact ad is too small for video, and Google's checker warns about it.
@@ -28,11 +28,14 @@
 - [ ] Release build tried by hand: import, edit, export, share, reopen.
 - [ ] `version` raised in `pubspec.yaml`.
 
+From `apps/mobile`:
+
 ```
-flutter build appbundle --release -PadmobAppId=… \
-  --dart-define=ADMOB_NATIVE=… --dart-define=ADMOB_INTERSTITIAL=… \
-  --dart-define=PRIVACY_URL=…
+sh tool/release.sh --testers   # test tracks: Google's test ads
+sh tool/release.sh             # the store: needs release.env
 ```
+
+Copy `release.env.example` to `release.env` for the real ad IDs and the privacy policy address. Test tracks keep test ads on purpose, because testers tapping real ads can get an AdMob account closed. The script stops if a value is missing or the signature is wrong.
 
 ## Demo video (60–90 seconds)
 

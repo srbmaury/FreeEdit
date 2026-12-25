@@ -33,7 +33,7 @@ It needs a payments profile. Test it with a licence tester account, which isn't 
 
 ### Privacy policy
 
-The public address of [the policy](privacy-policy.md). Build with `--dart-define=PRIVACY_URL=…` so the same link shows in the app's Settings. Google requires both.
+The public address of [the policy](privacy-policy.md). Put it in `release.env` as `PRIVACY_URL` so the same link shows in the app's Settings. Google requires both.
 
 ### App access
 
@@ -108,3 +108,5 @@ Government app: no. News app: no. Health features: none. Financial features: non
 ## Before production
 
 New personal accounts need a closed test with at least 12 testers opted in for 14 days in a row, and then have to apply for production access.
+
+Each tester needs their own Google account and an Android 10 or newer phone. They open the test link, tap "Become a tester", install from Google Play, and stay opted in. Ask a few more than 12 in case someone drops out, and collect their feedback: Google asks about the test in the application. They have to be real people, not one person with many accounts.
