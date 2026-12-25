@@ -15,9 +15,15 @@
 - Annotations have no icons, callouts, pictures, drawings or animation yet.
 - Overlapping texts also overlap on the timeline.
 - The photo picker hides real file names, so such projects are named by date.
-- iOS has not been built.
+
+### iPhone
+
+- Tested on an iPhone 17 Pro simulator with iOS 26.5 only. No real iPhone, so speed, heat, HDR footage and older iOS versions are unproven.
+- Leaving the app during an export starts it again on return. iOS doesn't allow the work in the background.
+- Picked videos are copied into the app, so a project takes as much storage as its videos.
+- Pinching, rotation and iPad layouts have not been checked by hand.
 
 ## Next
 
 1. Try real phones: a low-end one, a Samsung and a Pixel, with HDR, variable-frame-rate and long recordings.
-2. iOS.
+2. Try a real iPhone.

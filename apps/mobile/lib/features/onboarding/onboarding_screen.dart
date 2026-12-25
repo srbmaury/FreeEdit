@@ -54,7 +54,7 @@ class OnboardingScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 48),
             point(
-              Icons.phone_android,
+              Icons.smartphone,
               'Edit on your phone',
               'Your videos are never uploaded, and no account is needed.',
             ),

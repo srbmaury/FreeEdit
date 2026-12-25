@@ -7,16 +7,23 @@
 - [ ] Upload key, in `apps/mobile/android/key.properties` (ignored by git).
 - [ ] AdMob app ID and ad units. Production IDs are never committed.
 - [ ] Consent message set up in AdMob.
+- [ ] Native ad unit set to image ads only. The compact ad is too small for video, and Google's checker warns about it.
 - [ ] App section in the privacy policy, plus Data Safety, content rating and ads declaration.
 - [ ] Foreground service declaration in Play Console: media processing (Android 15 and newer) and data sync (older versions), both for exporting a video the user started. Play asks for a short video of it.
 - [ ] `app-ads.txt` on the developer website.
 - [ ] Store description, feature graphic and support address.
 - [ ] Hackathon registration.
 
+### Only for the App Store
+
+- [ ] Paid Apple Developer account, bundle ID and signing team in Xcode.
+- [ ] iPhone AdMob app ID in `ADMOB_APP_ID` (`apps/mobile/ios/Flutter/Release.xcconfig` holds Google's test ID) and iPhone ad units.
+- [ ] App privacy label, and a decision on asking to track (App Tracking Transparency). The app doesn't ask now.
+
 ## Before each release
 
 - [ ] `flutter analyze` and `flutter test` pass.
-- [ ] `tool/device_tests.sh` passes on a real phone.
+- [ ] `tool/device_tests.sh` passes on a real phone, and `tool/ios_tests.sh` on a simulator.
 - [ ] Release build tried by hand: import, edit, export, share, reopen.
 - [ ] `version` raised in `pubspec.yaml`.
 

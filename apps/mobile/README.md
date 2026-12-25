@@ -1,4 +1,4 @@
-# FreeEdit for Android
+# FreeEdit for Android and iPhone
 
 Edits videos on the phone: trim, split, join, crop, speed, volume, text, subtitles, filters and silence removal. Exports MP4 or M4A without a watermark. Nothing is uploaded.
 
@@ -11,7 +11,7 @@ flutter pub get
 flutter run
 ```
 
-Android 10 or newer. Debug and unconfigured release builds use Google's test ads.
+Android 10 or newer, or iOS 15 or newer. For iPhone you also need a Mac with Xcode 26 and its iOS simulator. Debug and unconfigured release builds use Google's test ads.
 
 To use an NDK you already have instead of downloading one, set `ORG_GRADLE_PROJECT_freeeditNdk` to its version.
 
@@ -21,6 +21,7 @@ To use an NDK you already have instead of downloading one, set `ORG_GRADLE_PROJE
 flutter analyze
 flutter test
 tool/device_tests.sh   # real engine, needs a device or emulator and ffmpeg
+sh tool/ios_tests.sh <simulator id>   # the same tests on a booted iPhone simulator
 ```
 
 After changing `pigeons/media_api.dart` or `lib/data/database.dart`:

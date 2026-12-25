@@ -1,4 +1,5 @@
-// Exercises the real Android engine. Run with tool/device_tests.sh.
+// Exercises the real engine. Run with tool/device_tests.sh, or
+// tool/ios_tests.sh on an iPhone simulator.
 import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -22,7 +23,12 @@ void main() {
   // Android's media service can't read files owned by the shell.
   setUpAll(() {
     _samples.createSync(recursive: true);
-    for (final f in Directory('/data/local/tmp/freeedit').listSync()) {
+    for (final f in Directory(
+      const String.fromEnvironment(
+        'SAMPLES',
+        defaultValue: '/data/local/tmp/freeedit',
+      ),
+    ).listSync()) {
       (f as File).copySync('${_samples.path}/${f.uri.pathSegments.last}');
     }
   });
@@ -543,9 +549,11 @@ void main() {
       1 * s,
       2500000,
     ]);
-    // It fades from the first clip to the second between 3 and 4 seconds.
+    // It fades from the first clip to the second between 3 and 4 seconds. On
+    // iPhones the fade is part of the picture, so there is nothing to report.
     for (final p in states) {
-      final expected = p.positionUs < 3 * s || p.positionUs >= 4 * s
+      final expected =
+          Platform.isIOS || p.positionUs < 3 * s || p.positionUs >= 4 * s
           ? 0.0
           : 1 - (p.positionUs - 3 * s) / s;
       expect(p.fade, closeTo(expected, .02), reason: '${p.positionUs}');

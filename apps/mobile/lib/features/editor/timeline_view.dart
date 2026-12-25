@@ -56,6 +56,10 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
   void initState() {
     super.initState();
     _editor.preview.addListener(_follow);
+    // Opening and closing a tool makes a new timeline.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _follow();
+    });
   }
 
   @override

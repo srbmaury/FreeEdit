@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
@@ -9,14 +10,20 @@ import '../../design/theme.dart';
 /// Ad units. The defaults are Google's public test units; real ones are passed
 /// at build time with --dart-define, never committed.
 abstract final class AdUnits {
-  static const native = String.fromEnvironment(
-    'ADMOB_NATIVE',
-    defaultValue: 'ca-app-pub-3940256099942544/2247696110',
-  );
-  static const interstitial = String.fromEnvironment(
-    'ADMOB_INTERSTITIAL',
-    defaultValue: 'ca-app-pub-3940256099942544/1033173712',
-  );
+  static final _iOS = defaultTargetPlatform == TargetPlatform.iOS;
+  static const _native = String.fromEnvironment('ADMOB_NATIVE');
+  static const _interstitial = String.fromEnvironment('ADMOB_INTERSTITIAL');
+
+  static final native = _native.isNotEmpty
+      ? _native
+      : _iOS
+      ? 'ca-app-pub-3940256099942544/3986624511'
+      : 'ca-app-pub-3940256099942544/2247696110';
+  static final interstitial = _interstitial.isNotEmpty
+      ? _interstitial
+      : _iOS
+      ? 'ca-app-pub-3940256099942544/4411468910'
+      : 'ca-app-pub-3940256099942544/1033173712';
 }
 
 /// The rules for full-screen ads: never before a user's second finished export,
