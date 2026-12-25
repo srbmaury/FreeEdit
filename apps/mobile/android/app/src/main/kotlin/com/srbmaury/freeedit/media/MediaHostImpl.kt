@@ -1,0 +1,217 @@
+package com.srbmaury.freeedit.media
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.Intent
+import android.net.Uri
+import android.view.WindowManager
+import com.srbmaury.freeedit.MediaPickers
+import io.flutter.embedding.engine.FlutterEngine
+import java.io.File
+import java.io.FileNotFoundException
+import java.io.IOException
+import java.util.UUID
+import java.util.concurrent.Executors
+import kotlin.coroutines.resume
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+
+class MediaHostImpl(
+    private val activity: Activity,
+    private val pickers: MediaPickers,
+    private val engine: FlutterEngine,
+) : MediaHost {
+    private val scope = MainScope()
+    private val io = Executors.newFixedThreadPool(3)
+    private val dispatcher = io.asCoroutineDispatcher()
+    private val events = MediaEvents(engine.dartExecutor.binaryMessenger)
+    private val exporter = ExportEngine(activity.applicationContext, io) { event ->
+        val active = event.phase == ExportPhase.ENCODING || event.phase == ExportPhase.SAVING
+        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        if (active) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+        send { events.onExport(event) }
+    }
+    private var preview: PreviewEngine? = null
+    private val copies = File(activity.filesDir, "media")
+
+    private suspend fun <T> background(work: () -> T): T = withContext(dispatcher) {
+        try {
+            work()
+        } catch (e: Throwable) {
+            throw error(e)
+        }
+    }
+
+    private fun send(event: suspend () -> Unit) = scope.launch {
+        try {
+            event()
+        } catch (e: FlutterError) {
+            // Flutter is no longer listening.
+        }
+    }
+
+    private fun error(e: Throwable) = when (e) {
+        is FileNotFoundException, is SecurityException ->
+            FlutterError("missing", "FreeEdit can no longer open this file.")
+        is IOException -> FlutterError("unreadable", e.message ?: "This file could not be read.")
+        is OutOfMemoryError -> FlutterError("memory", "There isn’t enough memory for this file.")
+        else -> FlutterError("unsupported", "This file can’t be opened on this phone.")
+    }
+
+    override suspend fun pick(kind: PickKind, multiple: Boolean): List<PickedFile> {
+        val uris = try {
+            suspendCancellableCoroutine<List<Uri>> { result -> pickers.pick(kind, multiple) { result.resume(it) } }
+        } catch (e: RuntimeException) {
+            throw FlutterError("picker", "No app on this phone can pick this kind of file.")
+        }
+        return background {
+            uris.map {
+                val name = MediaFiles.name(activity, it)
+                PickedFile((if (kind == PickKind.SUBTITLES) it else keep(it)).toString(), name)
+            }
+        }
+    }
+
+    /** Keeps access after a restart, copying the file only when the provider won't allow that. */
+    private fun keep(uri: Uri): Uri = try {
+        activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        uri
+    } catch (e: SecurityException) {
+        copies.mkdirs()
+        val file = File(copies, UUID.randomUUID().toString())
+        try {
+            activity.contentResolver.openInputStream(uri)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+        Uri.fromFile(file)
+    }
+
+    override suspend fun probe(uri: String): ProbeResult =
+        background { MediaFiles.probe(activity, Uri.parse(uri)) }
+
+    override fun canRead(uri: String): Boolean = try {
+        activity.contentResolver.openAssetFileDescriptor(Uri.parse(uri), "r")?.use { true } ?: false
+    } catch (e: Exception) {
+        false
+    }
+
+    override suspend fun readText(uri: String, maxBytes: Long): String =
+        background {
+            activity.contentResolver.openInputStream(Uri.parse(uri))!!.use { input ->
+                val buffer = ByteArray(maxBytes.toInt() + 1)
+                var n = 0
+                while (n < buffer.size) {
+                    val r = input.read(buffer, n, buffer.size - n)
+                    if (r < 0) break
+                    n += r
+                }
+                if (n > maxBytes) throw IOException("This file is too large to be a subtitle file.")
+                String(buffer, 0, n, Charsets.UTF_8)
+            }
+        }
+
+    override suspend fun thumbnails(uri: String, timesUs: List<Long>, heightPx: Long): List<String> =
+        background { MediaFiles.thumbnails(activity, Uri.parse(uri), timesUs, heightPx.toInt()) }
+
+    override suspend fun loudness(uri: String, windowUs: Long): DoubleArray =
+        background { MediaFiles.loudness(activity, Uri.parse(uri), windowUs) }
+
+    override fun createPreview(): Long {
+        preview?.release()
+        return PreviewEngine(activity, engine.renderer) { send { events.onPreview(it) } }.also { preview = it }.textureId
+    }
+
+    override fun setPreview(plan: EditPlan, positionUs: Long) {
+        preview?.set(plan, positionUs)
+    }
+
+    override fun play() {
+        preview?.play()
+    }
+
+    override fun pause() {
+        preview?.pause()
+    }
+
+    override fun seek(positionUs: Long) {
+        preview?.seek(positionUs)
+    }
+
+    override fun releasePreview() {
+        preview?.release()
+        preview = null
+    }
+
+    override fun startExport(request: ExportRequest) {
+        preview?.suspend()
+        exporter.start(request)
+    }
+
+    override fun cancelExport(jobId: String) = exporter.cancel(jobId)
+
+    override fun share(uri: String, mimeType: String) {
+        val parsed = Uri.parse(uri)
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, parsed)
+            clipData = ClipData.newRawUri(null, parsed)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        launch(Intent.createChooser(send, null))
+    }
+
+    override fun open(uri: String, mimeType: String) = launch(
+        Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(uri), mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    )
+
+    private fun launch(intent: Intent) {
+        try {
+            activity.startActivity(intent)
+        } catch (e: RuntimeException) {
+            throw FlutterError("open", "No app on this phone can open this file.")
+        }
+    }
+
+    override fun freeBytes(): Long = activity.filesDir.usableSpace
+
+    override suspend fun cacheBytes(): Long = background {
+        cacheFolders().sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+    }
+
+    override suspend fun clearCache() = background {
+        cacheFolders().forEach { it.deleteRecursively() }
+    }
+
+    /** Only folders this app fills with files it can make again. */
+    private fun cacheFolders() = listOf("thumbs", "loudness").map { File(activity.cacheDir, it) }
+
+    override fun releaseUris(uris: List<String>) = uris.map(Uri::parse).forEach {
+        if (it.scheme == "file") {
+            val file = File(it.path ?: return@forEach)
+            if (file.canonicalFile.parentFile == copies.canonicalFile) file.delete()
+        } else {
+            try {
+                activity.contentResolver.releasePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (e: SecurityException) {
+                // Access had already gone.
+            }
+        }
+    }
+
+    fun release() {
+        scope.cancel()
+        exporter.release()
+        preview?.release()
+        preview = null
+        io.shutdown()
+    }
+}

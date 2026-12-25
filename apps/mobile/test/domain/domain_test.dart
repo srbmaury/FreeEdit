@@ -1,0 +1,177 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:freeedit/domain/format.dart';
+import 'package:freeedit/domain/history.dart';
+import 'package:freeedit/domain/project.dart';
+import 'package:freeedit/domain/silence.dart';
+import 'package:freeedit/domain/srt.dart';
+import 'package:freeedit/domain/timeline.dart';
+
+const s = 1000000;
+
+MediaSource src(
+  String id,
+  int seconds, {
+  bool video = true,
+  int w = 1920,
+  int h = 1080,
+}) => MediaSource(
+  id: id,
+  uri: 'content://$id',
+  name: '$id.mp4',
+  durationUs: seconds * s,
+  width: w,
+  height: h,
+  hasVideo: video,
+  hasAudio: true,
+);
+
+EditDoc two() {
+  var n = 0;
+  return const EditDoc().addMedia([src('a', 10), src('b', 6)], () => 'c${n++}');
+}
+
+void main() {
+  test('timeline duration accounts for speed', () {
+    final doc = two().updateClip(0, (c) => c.copyWith(speed: 2));
+    expect(doc.durationUs, 11 * s);
+    expect(doc.contentAt(3 * s)!.sourceUs, 6 * s);
+    expect(doc.contentAt(5 * s)!.index, 1);
+  });
+
+  test('split keeps the total duration and stays unique', () {
+    var doc = two().splitAt(4 * s);
+    doc = doc.splitAt(2 * s).splitAt(3 * s);
+    expect(doc.clips.length, 5);
+    expect(doc.durationUs, 16 * s);
+    expect({for (final c in doc.clips) c.id}.length, 5);
+    expect(() => doc.splitAt(0), throwsA(isA<EditException>()));
+  });
+
+  test('trim is limited to the recording and to a minimum length', () {
+    expect(two().trim(0, 2 * s, 99 * s).clips.first.durationUs, 8 * s);
+    expect(() => two().trim(0, s, s), throwsA(isA<EditException>()));
+  });
+
+  test('text stays attached to its footage', () {
+    const text = TextItem(id: 't', text: 'Hi', startUs: 11 * s, endUs: 13 * s);
+    final doc = two().copyWith(texts: [text]);
+    final trimmed = doc.trim(0, 4 * s, 10 * s).texts.single;
+    expect((trimmed.startUs, trimmed.endUs), (7 * s, 9 * s));
+    final moved = doc.moveClip(1, 0).texts.single;
+    expect((moved.startUs, moved.endUs), (s, 3 * s));
+    expect(doc.deleteClip(1).texts, isEmpty);
+    final split = doc.splitAt(12 * s).texts.single;
+    expect((split.startUs, split.endUs), (11 * s, 13 * s));
+    final fast = doc.updateClip(0, (c) => c.copyWith(speed: 2)).texts.single;
+    expect((fast.startUs, fast.endUs), (6 * s, 8 * s));
+  });
+
+  test('removing quiet sections leaves the rest in order', () {
+    final doc = two().removeFromClip(0, [
+      (start: 6 * s, end: 7 * s),
+      (start: 0, end: 2 * s),
+    ]);
+    expect(
+      [for (final c in doc.clips) (c.inUs, c.outUs)],
+      [(2 * s, 6 * s), (7 * s, 10 * s), (0, 6 * s)],
+    );
+    expect(
+      () => doc.removeFromClip(0, [(start: 0, end: 10 * s)]),
+      throwsA(isA<EditException>()),
+    );
+  });
+
+  test('the last clip cannot be deleted and kinds cannot be mixed', () {
+    expect(
+      () => two().deleteClip(0).deleteClip(0),
+      throwsA(isA<EditException>()),
+    );
+    expect(
+      () => two().addMedia([src('m', 3, video: false)], () => 'x'),
+      throwsA(isA<EditException>()),
+    );
+  });
+
+  test('canvas follows ratio without upscaling', () {
+    final doc = two();
+    expect(doc.canvas, (width: 1920, height: 1080));
+    expect(doc.copyWith(ratio: CanvasRatio.vertical).canvas, (
+      width: 1080,
+      height: 1920,
+    ));
+    expect(doc.canvasFor(720), (width: 1280, height: 720));
+    expect(doc.canvasFor(2160), (width: 1920, height: 1080));
+  });
+
+  test('projects survive a JSON round trip and reject bad data', () {
+    final doc = two().copyWith(
+      texts: const [TextItem(id: 't', text: 'नमस्ते', startUs: 0, endUs: s)],
+      ratio: CanvasRatio.square,
+    );
+    final json = jsonDecode(jsonEncode(doc.toJson())) as Map<String, Object?>;
+    expect(EditDoc.fromJson(json).toJson(), doc.toJson());
+    expect(
+      () => EditDoc.fromJson({...json, 'schema': 9}),
+      throwsFormatException,
+    );
+    expect(
+      () => EditDoc.fromJson({...json, 'sources': []}),
+      throwsFormatException,
+    );
+  });
+
+  test('history is bounded and clears redo on a new edit', () {
+    final h = History(0, limit: 2)
+      ..push(1)
+      ..push(2)
+      ..push(3);
+    h
+      ..undo()
+      ..undo()
+      ..undo();
+    expect(h.present, 1);
+    h
+      ..redo()
+      ..push(9);
+    expect((h.present, h.canRedo), (9, false));
+  });
+
+  test('silence keeps padding and ignores short gaps', () {
+    // 20 ms windows: 1 s loud, 1 s quiet, 1 s loud, 0.3 s quiet, 1 s loud.
+    final db = [
+      ...List.filled(50, -10.0),
+      ...List.filled(50, -60.0),
+      ...List.filled(50, -10.0),
+      ...List.filled(15, -60.0),
+      ...List.filled(50, -10.0),
+    ];
+    expect(detectSilence(db, windowUs: 20000, startUs: 0, endUs: 4300000), [
+      (start: 1100000, end: 1900000),
+    ]);
+    expect(
+      detectSilence(db, windowUs: 20000, startUs: 1200000, endUs: 1800000),
+      [(start: 1300000, end: 1700000)],
+    );
+  });
+
+  test('SRT handles BOM, CRLF, tags and bad blocks', () {
+    final cues = parseSrt(
+      '\uFEFF1\r\n00:00:02,000 --> 00:00:05,500\r\n<i>Hello</i>\r\nyou\r\n\r\n'
+      'junk\r\n\r\n2\r\n00:06.000 --> 00:10.000\r\nBye\r\n',
+    );
+    expect(cues.length, 2);
+    expect(cues.first, (startUs: 2 * s, endUs: 5500000, text: 'Hello\nyou'));
+    expect(() => parseSrt('nothing'), throwsFormatException);
+  });
+
+  test('timecodes', () {
+    expect(timecode(84 * s), '01:24');
+    expect(timecode(2450000, tenths: true), '00:02.4');
+    expect(timecode(3723 * s), '1:02:03');
+    expect(parseTimecode('01:02.5'), 62500000);
+    expect(parseTimecode('1:99'), null);
+    expect(parseTimecode('abc'), null);
+  });
+}

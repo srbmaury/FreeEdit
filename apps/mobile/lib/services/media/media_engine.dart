@@ -1,0 +1,108 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+import '../../data/project_repository.dart';
+import '../../domain/project.dart';
+import 'media_api.g.dart';
+
+export 'media_api.g.dart' show ExportEvent, ExportPhase, PickKind, PreviewState;
+
+const int kLoudnessWindowUs = 20000;
+
+/// Dart side of the native engine.
+class MediaEngine implements MediaEvents {
+  MediaEngine(this.host, {bool listen = true}) {
+    if (listen) MediaEvents.setUp(this);
+  }
+
+  final MediaHost host;
+  final _preview = StreamController<PreviewState>.broadcast();
+  final _exports = StreamController<ExportEvent>.broadcast();
+
+  Stream<PreviewState> get previewStates => _preview.stream;
+  Stream<ExportEvent> get exportEvents => _exports.stream;
+
+  @override
+  void onPreview(PreviewState state) => _preview.add(state);
+  @override
+  void onExport(ExportEvent event) => _exports.add(event);
+
+  /// Lets the user pick media. Files that can't be read are reported by name.
+  Future<({List<MediaSource> sources, List<String> problems})> import(
+    PickKind kind, {
+    bool multiple = true,
+  }) async {
+    final picked = await host.pick(kind, multiple);
+    final sources = <MediaSource>[];
+    final problems = <String>[];
+    final unused = <String>[];
+    for (final file in picked) {
+      try {
+        final p = await host.probe(file.uri);
+        sources.add(
+          MediaSource(
+            id: ProjectRepository.newId(),
+            uri: file.uri,
+            name: p.name,
+            durationUs: p.durationUs,
+            width: p.width,
+            height: p.height,
+            hasVideo: p.hasVideo,
+            hasAudio: p.hasAudio,
+            sizeBytes: p.sizeBytes,
+          ),
+        );
+      } on PlatformException catch (e) {
+        problems.add('${file.name}: ${errorText(e)}');
+        unused.add(file.uri);
+      }
+    }
+    if (unused.isNotEmpty) await host.releaseUris(unused);
+    return (sources: sources, problems: problems);
+  }
+
+  static String errorText(Object e) => e is PlatformException
+      ? e.message ?? 'Something went wrong.'
+      : e is FormatException
+      ? e.message
+      : 'Something went wrong. Please try again.';
+
+  static EditPlan plan(EditDoc doc, {int shortSide = 1080}) {
+    final canvas = doc.canvasFor(shortSide);
+    return EditPlan(
+      width: canvas.width,
+      height: canvas.height,
+      fill: doc.fit == FitMode.fill,
+      hasVideo: doc.hasVideo,
+      hasAudio: doc.hasAudio,
+      clips: [
+        for (final c in doc.clips)
+          PlanClip(
+            uri: doc.source(c).uri,
+            sourceDurationUs: doc.source(c).durationUs,
+            inUs: c.inUs,
+            outUs: c.outUs,
+            speed: c.speed,
+            volume: c.volume,
+            look: c.look.name,
+            lookIntensity: c.lookIntensity,
+          ),
+      ],
+      texts: [
+        for (final t in doc.texts)
+          PlanText(
+            text: t.text,
+            startUs: t.startUs,
+            endUs: t.endUs,
+            x: t.x,
+            y: t.y,
+            size: t.size,
+            color: t.color,
+            background: t.background,
+            bold: t.bold,
+          ),
+      ],
+    );
+  }
+}

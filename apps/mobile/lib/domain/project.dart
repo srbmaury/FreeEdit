@@ -1,0 +1,382 @@
+import 'dart:math' as math;
+
+/// All times are integer microseconds. Overlay positions are fractions of the
+/// output canvas (0..1), and text size is a fraction of its short side.
+const int kSchemaVersion = 1;
+const int kMinClipUs = 100000;
+
+enum CanvasRatio {
+  original('Original', null),
+  wide('16:9', 16 / 9),
+  vertical('9:16', 9 / 16),
+  square('1:1', 1),
+  portrait('4:5', 4 / 5);
+
+  const CanvasRatio(this.label, this.value);
+  final String label;
+  final double? value;
+}
+
+enum FitMode { fit, fill }
+
+enum Look {
+  original('Original'),
+  warm('Warm'),
+  cool('Cool'),
+  mono('Mono');
+
+  const Look(this.label);
+  final String label;
+}
+
+T _enum<T extends Enum>(List<T> values, Object? name) => values.firstWhere(
+  (v) => v.name == name,
+  orElse: () => throw FormatException('Unknown value "$name"'),
+);
+
+int _int(Object? v, String field, {int min = 0}) {
+  if (v is! int || v < min) throw FormatException('Invalid $field');
+  return v;
+}
+
+double _num(Object? v, String field, double min, double max) {
+  if (v is! num || !v.isFinite || v < min || v > max) {
+    throw FormatException('Invalid $field');
+  }
+  return v.toDouble();
+}
+
+String _str(Object? v, String field) {
+  if (v is! String) throw FormatException('Invalid $field');
+  return v;
+}
+
+class MediaSource {
+  const MediaSource({
+    required this.id,
+    required this.uri,
+    required this.name,
+    required this.durationUs,
+    required this.width,
+    required this.height,
+    required this.hasVideo,
+    required this.hasAudio,
+    this.sizeBytes = 0,
+  });
+
+  final String id;
+  final String uri;
+  final String name;
+  final int durationUs;
+
+  /// Display size, after applying the recording's rotation.
+  final int width;
+  final int height;
+  final bool hasVideo;
+  final bool hasAudio;
+  final int sizeBytes;
+
+  MediaSource withUri(String value) => MediaSource(
+    id: id,
+    uri: value,
+    name: name,
+    durationUs: durationUs,
+    width: width,
+    height: height,
+    hasVideo: hasVideo,
+    hasAudio: hasAudio,
+    sizeBytes: sizeBytes,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'uri': uri,
+    'name': name,
+    'durationUs': durationUs,
+    'width': width,
+    'height': height,
+    'hasVideo': hasVideo,
+    'hasAudio': hasAudio,
+    'sizeBytes': sizeBytes,
+  };
+
+  factory MediaSource.fromJson(Map<String, Object?> j) => MediaSource(
+    id: _str(j['id'], 'source id'),
+    uri: _str(j['uri'], 'source uri'),
+    name: _str(j['name'], 'source name'),
+    durationUs: _int(j['durationUs'], 'source duration', min: 1),
+    width: _int(j['width'], 'source width'),
+    height: _int(j['height'], 'source height'),
+    hasVideo: j['hasVideo'] == true,
+    hasAudio: j['hasAudio'] == true,
+    sizeBytes: _int(j['sizeBytes'] ?? 0, 'source size'),
+  );
+}
+
+class Clip {
+  const Clip({
+    required this.id,
+    required this.sourceId,
+    required this.inUs,
+    required this.outUs,
+    this.speed = 1,
+    this.volume = 1,
+    this.look = Look.original,
+    this.lookIntensity = .5,
+  });
+
+  final String id;
+  final String sourceId;
+  final int inUs;
+  final int outUs;
+  final double speed;
+  final double volume;
+  final Look look;
+  final double lookIntensity;
+
+  int get sourceSpanUs => outUs - inUs;
+  int get durationUs => (sourceSpanUs / speed).round();
+
+  Clip copyWith({
+    String? id,
+    int? inUs,
+    int? outUs,
+    double? speed,
+    double? volume,
+    Look? look,
+    double? lookIntensity,
+  }) => Clip(
+    id: id ?? this.id,
+    sourceId: sourceId,
+    inUs: inUs ?? this.inUs,
+    outUs: outUs ?? this.outUs,
+    speed: speed ?? this.speed,
+    volume: volume ?? this.volume,
+    look: look ?? this.look,
+    lookIntensity: lookIntensity ?? this.lookIntensity,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'sourceId': sourceId,
+    'inUs': inUs,
+    'outUs': outUs,
+    'speed': speed,
+    'volume': volume,
+    'look': look.name,
+    'lookIntensity': lookIntensity,
+  };
+
+  factory Clip.fromJson(Map<String, Object?> j) {
+    final clip = Clip(
+      id: _str(j['id'], 'clip id'),
+      sourceId: _str(j['sourceId'], 'clip source'),
+      inUs: _int(j['inUs'], 'clip start'),
+      outUs: _int(j['outUs'], 'clip end', min: 1),
+      speed: _num(j['speed'], 'speed', .25, 4),
+      volume: _num(j['volume'], 'volume', 0, 2),
+      look: _enum(Look.values, j['look']),
+      lookIntensity: _num(j['lookIntensity'], 'filter strength', 0, 1),
+    );
+    if (clip.outUs <= clip.inUs) throw const FormatException('Empty clip');
+    return clip;
+  }
+}
+
+class TextItem {
+  const TextItem({
+    required this.id,
+    required this.text,
+    required this.startUs,
+    required this.endUs,
+    this.x = .5,
+    this.y = .85,
+    this.size = .07,
+    this.color = 0xFFFFFFFF,
+    this.background = true,
+    this.bold = true,
+    this.isCaption = false,
+  });
+
+  final String id;
+  final String text;
+  final int startUs;
+  final int endUs;
+  final double x;
+  final double y;
+  final double size;
+  final int color;
+  final bool background;
+  final bool bold;
+  final bool isCaption;
+
+  TextItem copyWith({
+    String? text,
+    int? startUs,
+    int? endUs,
+    double? x,
+    double? y,
+    double? size,
+    int? color,
+    bool? background,
+    bool? bold,
+  }) => TextItem(
+    id: id,
+    text: text ?? this.text,
+    startUs: startUs ?? this.startUs,
+    endUs: endUs ?? this.endUs,
+    x: x ?? this.x,
+    y: y ?? this.y,
+    size: size ?? this.size,
+    color: color ?? this.color,
+    background: background ?? this.background,
+    bold: bold ?? this.bold,
+    isCaption: isCaption,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'text': text,
+    'startUs': startUs,
+    'endUs': endUs,
+    'x': x,
+    'y': y,
+    'size': size,
+    'color': color,
+    'background': background,
+    'bold': bold,
+    'isCaption': isCaption,
+  };
+
+  factory TextItem.fromJson(Map<String, Object?> j) {
+    final item = TextItem(
+      id: _str(j['id'], 'text id'),
+      text: _str(j['text'], 'text'),
+      startUs: _int(j['startUs'], 'text start'),
+      endUs: _int(j['endUs'], 'text end', min: 1),
+      x: _num(j['x'], 'text x', 0, 1),
+      y: _num(j['y'], 'text y', 0, 1),
+      size: _num(j['size'], 'text size', .01, .5),
+      color: _int(j['color'], 'text color'),
+      background: j['background'] == true,
+      bold: j['bold'] == true,
+      isCaption: j['isCaption'] == true,
+    );
+    if (item.endUs <= item.startUs) throw const FormatException('Empty text');
+    return item;
+  }
+}
+
+/// The non-destructive edit. Originals are only ever referenced by URI.
+class EditDoc {
+  const EditDoc({
+    this.sources = const [],
+    this.clips = const [],
+    this.texts = const [],
+    this.ratio = CanvasRatio.original,
+    this.fit = FitMode.fit,
+  });
+
+  final List<MediaSource> sources;
+  final List<Clip> clips;
+  final List<TextItem> texts;
+  final CanvasRatio ratio;
+  final FitMode fit;
+
+  int get durationUs => clips.fold(0, (total, c) => total + c.durationUs);
+
+  MediaSource source(Clip clip) =>
+      sources.firstWhere((s) => s.id == clip.sourceId);
+
+  bool get hasVideo => clips.any((c) => source(c).hasVideo);
+  bool get hasAudio => clips.any((c) => source(c).hasAudio && c.volume > 0);
+
+  /// Largest canvas supported by the sources without upscaling.
+  ({int width, int height}) get canvas {
+    final first = clips.map(source).where((s) => s.hasVideo).firstOrNull;
+    if (first == null || first.width == 0 || first.height == 0) {
+      return (width: 0, height: 0);
+    }
+    final short = math.min(first.width, first.height);
+    final aspect = ratio.value ?? first.width / first.height;
+    return aspect >= 1
+        ? (width: _even(short * aspect), height: _even(short.toDouble()))
+        : (width: _even(short.toDouble()), height: _even(short / aspect));
+  }
+
+  /// [canvas] scaled so its short side is at most [shortSide].
+  ({int width, int height}) canvasFor(int shortSide) {
+    final c = canvas;
+    final short = math.min(c.width, c.height);
+    if (short == 0 || short <= shortSide) return c;
+    final k = shortSide / short;
+    return (width: _even(c.width * k), height: _even(c.height * k));
+  }
+
+  static int _even(double v) => math.max(2, (v / 2).round() * 2);
+
+  EditDoc copyWith({
+    List<MediaSource>? sources,
+    List<Clip>? clips,
+    List<TextItem>? texts,
+    CanvasRatio? ratio,
+    FitMode? fit,
+  }) => EditDoc(
+    sources: sources ?? this.sources,
+    clips: clips ?? this.clips,
+    texts: texts ?? this.texts,
+    ratio: ratio ?? this.ratio,
+    fit: fit ?? this.fit,
+  );
+
+  Map<String, Object?> toJson() => {
+    'schema': kSchemaVersion,
+    'sources': [for (final s in sources) s.toJson()],
+    'clips': [for (final c in clips) c.toJson()],
+    'texts': [for (final t in texts) t.toJson()],
+    'ratio': ratio.name,
+    'fit': fit.name,
+  };
+
+  factory EditDoc.fromJson(Map<String, Object?> j) {
+    if (j['schema'] != kSchemaVersion) {
+      throw const FormatException(
+        'This project was made with a different version of FreeEdit.',
+      );
+    }
+    List<T> list<T>(String key, T Function(Map<String, Object?>) read) => [
+      for (final v in (j[key] as List? ?? const []))
+        read((v as Map).cast<String, Object?>()),
+    ];
+    final doc = EditDoc(
+      sources: list('sources', MediaSource.fromJson),
+      clips: list('clips', Clip.fromJson),
+      texts: list('texts', TextItem.fromJson),
+      ratio: _enum(CanvasRatio.values, j['ratio']),
+      fit: _enum(FitMode.values, j['fit']),
+    );
+    for (final clip in doc.clips) {
+      final source = doc.sources.where((s) => s.id == clip.sourceId);
+      if (source.isEmpty || clip.outUs > source.first.durationUs) {
+        throw const FormatException('A clip refers to missing media.');
+      }
+    }
+    return doc;
+  }
+}
+
+class Project {
+  const Project({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.doc,
+  });
+
+  final String id;
+  final String name;
+  final DateTime createdAt;
+  final DateTime updatedAt;
+  final EditDoc doc;
+}

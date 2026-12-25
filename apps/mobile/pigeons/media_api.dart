@@ -1,0 +1,209 @@
+import 'package:pigeon/pigeon.dart';
+
+// Regenerate with: dart run pigeon --input pigeons/media_api.dart
+@ConfigurePigeon(
+  PigeonOptions(
+    dartOut: 'lib/services/media/media_api.g.dart',
+    dartPackageName: 'freeedit',
+    kotlinOut:
+        'android/app/src/main/kotlin/com/srbmaury/freeedit/media/MediaApi.g.kt',
+    kotlinOptions: KotlinOptions(package: 'com.srbmaury.freeedit.media'),
+  ),
+)
+enum PickKind { video, audio, subtitles }
+
+enum ExportPhase { encoding, saving, done, failed, cancelled }
+
+class PickedFile {
+  PickedFile(this.uri, this.name);
+  String uri;
+  String name;
+}
+
+class ProbeResult {
+  ProbeResult({
+    required this.name,
+    required this.durationUs,
+    required this.width,
+    required this.height,
+    required this.hasVideo,
+    required this.hasAudio,
+    required this.sizeBytes,
+  });
+  String name;
+  int durationUs;
+  int width;
+  int height;
+  bool hasVideo;
+  bool hasAudio;
+  int sizeBytes;
+}
+
+class PlanClip {
+  PlanClip({
+    required this.uri,
+    required this.sourceDurationUs,
+    required this.inUs,
+    required this.outUs,
+    required this.speed,
+    required this.volume,
+    required this.look,
+    required this.lookIntensity,
+  });
+  String uri;
+  int sourceDurationUs;
+  int inUs;
+  int outUs;
+  double speed;
+  double volume;
+  String look;
+  double lookIntensity;
+}
+
+class PlanText {
+  PlanText({
+    required this.text,
+    required this.startUs,
+    required this.endUs,
+    required this.x,
+    required this.y,
+    required this.size,
+    required this.color,
+    required this.background,
+    required this.bold,
+  });
+  String text;
+  int startUs;
+  int endUs;
+  double x;
+  double y;
+  double size;
+  int color;
+  bool background;
+  bool bold;
+}
+
+class EditPlan {
+  EditPlan({
+    required this.clips,
+    required this.texts,
+    required this.width,
+    required this.height,
+    required this.fill,
+    required this.hasVideo,
+    required this.hasAudio,
+  });
+  List<PlanClip> clips;
+  List<PlanText> texts;
+  int width;
+  int height;
+  bool fill;
+  bool hasVideo;
+  bool hasAudio;
+}
+
+class ExportRequest {
+  ExportRequest({
+    required this.jobId,
+    required this.plan,
+    required this.fileName,
+    required this.audioOnly,
+    required this.maxFps,
+    required this.videoBitrate,
+    required this.expectedDurationUs,
+  });
+  String jobId;
+  EditPlan plan;
+  String fileName;
+  bool audioOnly;
+  int maxFps;
+  int videoBitrate;
+  int expectedDurationUs;
+}
+
+class ExportEvent {
+  ExportEvent({
+    required this.jobId,
+    required this.phase,
+    this.progress,
+    this.outputUri,
+    this.width,
+    this.height,
+    this.sizeBytes,
+    this.durationUs,
+    this.errorCode,
+    this.message,
+  });
+  String jobId;
+  ExportPhase phase;
+
+  /// 0..1, or null while it is not known.
+  double? progress;
+  String? outputUri;
+  int? width;
+  int? height;
+  int? sizeBytes;
+  int? durationUs;
+  String? errorCode;
+  String? message;
+}
+
+class PreviewState {
+  PreviewState({
+    required this.positionUs,
+    required this.playing,
+    required this.buffering,
+    required this.ended,
+    this.error,
+  });
+  int positionUs;
+  bool playing;
+  bool buffering;
+  bool ended;
+  String? error;
+}
+
+@HostApi()
+abstract class MediaHost {
+  @async
+  List<PickedFile> pick(PickKind kind, bool multiple);
+  @async
+  ProbeResult probe(String uri);
+  bool canRead(String uri);
+  @async
+  String readText(String uri, int maxBytes);
+
+  /// JPEG file paths in the app cache, one per requested time.
+  @async
+  List<String> thumbnails(String uri, List<int> timesUs, int heightPx);
+
+  /// Peak level in dBFS for each [windowUs] of audio.
+  @async
+  Float64List loudness(String uri, int windowUs);
+
+  int createPreview();
+  void setPreview(EditPlan plan, int positionUs);
+  void play();
+  void pause();
+  void seek(int positionUs);
+  void releasePreview();
+
+  void startExport(ExportRequest request);
+  void cancelExport(String jobId);
+
+  void share(String uri, String mimeType);
+  void open(String uri, String mimeType);
+
+  int freeBytes();
+  @async
+  int cacheBytes();
+  @async
+  void clearCache();
+  void releaseUris(List<String> uris);
+}
+
+@FlutterApi()
+abstract class MediaEvents {
+  void onPreview(PreviewState state);
+  void onExport(ExportEvent event);
+}
