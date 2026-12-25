@@ -1,0 +1,34 @@
+# Release checklist
+
+## Needs the owner
+
+- [ ] Play Console account and identity check. New personal accounts need 12 testers for 14 days in a row before production access.
+- [ ] Confirm the package name `com.srbmaury.freeedit`. It can't be changed after the first upload.
+- [ ] Upload key, in `apps/mobile/android/key.properties` (ignored by git).
+- [ ] AdMob app ID and ad units. Production IDs are never committed.
+- [ ] Consent message set up in AdMob.
+- [ ] App section in the privacy policy, plus Data Safety, content rating and ads declaration.
+- [ ] `app-ads.txt` on the developer website.
+- [ ] Store description, feature graphic and support address.
+- [ ] Hackathon registration.
+
+## Before each release
+
+- [ ] `flutter analyze` and `flutter test` pass.
+- [ ] `tool/device_tests.sh` passes on a real phone.
+- [ ] Release build tried by hand: import, edit, export, share, reopen.
+- [ ] `version` raised in `pubspec.yaml`.
+
+```
+flutter build appbundle --release -PadmobAppId=… \
+  --dart-define=ADMOB_NATIVE=… --dart-define=ADMOB_INTERSTITIAL=…
+```
+
+## Demo video (60–90 seconds)
+
+1. Open the app and pick a talking video.
+2. Trim the start.
+3. Silence removal: show the marked sections, then remove them.
+4. Add a title and switch to 9:16.
+5. Export, then share.
+6. Close on the store link.
