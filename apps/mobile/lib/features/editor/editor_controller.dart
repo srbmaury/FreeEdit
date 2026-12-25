@@ -86,7 +86,9 @@ class EditorController extends Notifier<EditorState> {
     ref.onDispose(() {
       states.cancel();
       _previewTimer?.cancel();
-      unawaited(_media.host.releasePreview());
+      unawaited(_media.host.releasePreview().catchError((Object e) {
+        debugPrint('Preview release failed: $e');
+      }));
       preview.dispose();
     });
     unawaited(_load());
@@ -137,7 +139,7 @@ class EditorController extends Notifier<EditorState> {
       0,
       doc.durationUs > 0 ? doc.durationUs - 1 : 0,
     );
-    unawaited(_media.host.setPreview(MediaEngine.plan(doc), position));
+    _platform(_media.host.setPreview(MediaEngine.plan(doc), position));
   }
 
   void _save(EditDoc doc) {
@@ -223,7 +225,11 @@ class EditorController extends Notifier<EditorState> {
   Future<List<String>> addMedia() async {
     final kind = state.doc.hasVideo ? PickKind.video : PickKind.audio;
     final result = await _media.import(kind);
-    if (!ref.mounted || result.sources.isEmpty) return result.problems;
+    if (!ref.mounted) {
+      await _media.host.releaseUris([for (final s in result.sources) s.uri]);
+      return result.problems;
+    }
+    if (result.sources.isEmpty) return result.problems;
     try {
       apply(state.doc.addMedia(result.sources, ProjectId.next));
     } on EditException catch (e) {
@@ -237,7 +243,10 @@ class EditorController extends Notifier<EditorState> {
   Future<String?> relink(MediaSource source) async {
     final kind = source.hasVideo ? PickKind.video : PickKind.audio;
     final result = await _media.import(kind, multiple: false);
-    if (!ref.mounted) return null;
+    if (!ref.mounted) {
+      await _media.host.releaseUris([for (final s in result.sources) s.uri]);
+      return null;
+    }
     if (result.sources.isEmpty) return result.problems.firstOrNull;
     final found = result.sources.first;
     final sameLength =
@@ -267,8 +276,23 @@ class EditorController extends Notifier<EditorState> {
     if (ref.mounted) state = state.copyWith(name: name);
   }
 
-  void play() => unawaited(_media.host.play());
-  void pause() => unawaited(_media.host.pause());
+  void _platform(Future<void> operation) {
+    unawaited(operation.catchError((Object e) {
+      debugPrint('Preview operation failed: $e');
+      if (!ref.mounted) return;
+      final p = preview.value;
+      preview.value = PreviewState(
+        positionUs: p.positionUs,
+        playing: false,
+        buffering: false,
+        ended: p.ended,
+        error: MediaEngine.errorText(e),
+      );
+    }));
+  }
+
+  void play() => _platform(_media.host.play());
+  void pause() => _platform(_media.host.pause());
 
   void seek(int us) {
     final max = state.shown.durationUs;
@@ -282,7 +306,7 @@ class EditorController extends Notifier<EditorState> {
       error: p.error,
       fade: p.fade,
     );
-    unawaited(_media.host.seek(at));
+    _platform(_media.host.seek(at));
   }
 
   Future<void> flush() => _saving;
