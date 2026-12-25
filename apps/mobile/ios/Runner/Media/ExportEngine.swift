@@ -16,6 +16,26 @@ final class ExportEngine {
   private var work: Task<Void, Never>?
   private var round = 0
   private var saving = false
+  /// The app was left, so the running export stops and starts again later.
+  private var restarting = false
+  private var away = false
+  private var publication: Publication?
+
+  /// Settles whether cancelling or saving came first.
+  private final class Publication: @unchecked Sendable {
+    private let lock = NSLock()
+    private var state = 0
+    func cancel() -> Bool {
+      lock.lock(); defer { lock.unlock() }
+      guard state == 0 else { return false }
+      state = 1; return true
+    }
+    func commit() -> Bool {
+      lock.lock(); defer { lock.unlock() }
+      guard state == 0 else { return false }
+      state = 2; return true
+    }
+  }
   private var background = UIBackgroundTaskIdentifier.invalid
 
   private init() {
@@ -46,6 +66,8 @@ final class ExportEngine {
     round += 1
     let round = round
     saving = false
+    let publication = Publication()
+    self.publication = publication
     func step(_ event: ExportEvent) {
       DispatchQueue.main.async { [weak self] in
         guard let self, self.round == round, self.work != nil else { return }
@@ -56,7 +78,7 @@ final class ExportEngine {
     work = Task.detached { [weak self] in
       var result: ExportEvent
       do {
-        result = try await ExportEngine.export(request, step: step)
+        result = try await ExportEngine.export(request, publication: publication, step: step)
       } catch is CancellationError {
         result = ExportEvent(jobId: request.jobId, phase: .cancelled)
       } catch {
@@ -65,13 +87,19 @@ final class ExportEngine {
       let event = result
       await MainActor.run {
         guard let self, self.round == round else { return }
-        self.finish(event)
+        if self.restarting {
+          self.restarting = false
+          self.work = nil
+          if self.away { self.endBackground() } else { self.returned() }
+        } else { self.finish(event) }
       }
     }
   }
 
   private func finish(_ event: ExportEvent) {
     work = nil
+    publication = nil
+    restarting = false
     request = nil
     UIApplication.shared.isIdleTimerDisabled = false
     send(event)
@@ -85,9 +113,10 @@ final class ExportEngine {
 
   func cancel(_ jobId: String) {
     guard let request, request.jobId == jobId else { return }
-    round += 1
+    restarting = false
+    if work == nil { finish(ExportEvent(jobId: jobId, phase: .cancelled)); return }
+    guard publication?.cancel() == true || work?.isCancelled == true else { return }
     work?.cancel()
-    finish(ExportEvent(jobId: jobId, phase: .cancelled))
   }
 
   func clear() {
@@ -95,17 +124,18 @@ final class ExportEngine {
   }
 
   private func left() {
-    guard busy else { return }
+    away = true
+    guard busy, work != nil else { return }
     background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endBackground() }
     // Copying a finished file is allowed in the background.
     if saving { return }
-    round += 1
+    guard publication?.cancel() == true else { return }
+    restarting = true
     work?.cancel()
-    work = nil
-    endBackground()
   }
 
   private func returned() {
+    away = false
     endBackground()
     guard let request, work == nil else { return }
     send(ExportEvent(jobId: request.jobId, phase: .encoding))
@@ -119,13 +149,18 @@ final class ExportEngine {
 
   // MARK: - Work, off the main thread
 
-  private static func export(_ request: ExportRequest, step: @escaping (ExportEvent) -> Void) async throws
+  private static func export(_ request: ExportRequest, publication: Publication, step: @escaping (ExportEvent) -> Void) async throws
     -> ExportEvent
   {
-    let dir = try Folder.exports.create()
-    for old in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] {
+    let root = try Folder.exports.create()
+    // Only the last export is kept. The one before has always stopped by now.
+    for old in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
       try? FileManager.default.removeItem(at: old)
     }
+    let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    var retain = false
+    defer { if !retain { try? FileManager.default.removeItem(at: dir) } }
     let bytes = (request.videoBitrate + 192_000) / 8 * request.expectedDurationUs / 1_000_000
     // The file briefly exists twice while it is copied to Photos.
     if MediaHostImpl.freeSpace() < bytes * 2 + 50_000_000 {
@@ -150,7 +185,9 @@ final class ExportEngine {
         throw mediaError("verify", "The exported file didn’t match your edit, so it was discarded.")
       }
       try Task.checkCancellation()
+      guard publication.commit() else { throw CancellationError() }
       let saved = try await save(file, audioOnly: request.audioOnly)
+      retain = saved.uri.hasPrefix("freeedit://exports/")
       return ExportEvent(
         jobId: request.jobId, phase: .done, progress: 1, outputUri: saved.uri, width: info.width,
         height: info.height, sizeBytes: info.sizeBytes, durationUs: info.durationUs, message: saved.place)
@@ -268,33 +305,42 @@ final class ExportEngine {
     let input: AVAssetWriterInput
     private let queue = DispatchQueue(label: "freeedit.export", qos: .userInitiated)
     private var cancelled = false
+    private var completion: CheckedContinuation<Void, Never>?
+    private var finished = false
+
+    private func finish() {
+      guard !finished, let done = completion else { return }
+      finished = true
+      completion = nil
+      input.markAsFinished()
+      done.resume()
+    }
 
     init(_ output: AVAssetReaderOutput, _ input: AVAssetWriterInput) {
       self.output = output
       self.input = input
     }
 
-    func cancel() { queue.async { self.cancelled = true } }
+    func cancel() { queue.async { self.cancelled = true; self.finish() } }
 
     func run(_ progress: @escaping (CMTime) -> Void) async {
       await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-        var finished = false
-        var told = 0.0
-        input.requestMediaDataWhenReady(on: queue) { [self] in
-          while input.isReadyForMoreMediaData, !finished {
-            let more = autoreleasepool { () -> Bool in
-              guard !cancelled, let buffer = output.copyNextSampleBuffer() else { return false }
-              let time = CMSampleBufferGetPresentationTimeStamp(buffer)
-              if CACurrentMediaTime() - told > 0.25 {
-                told = CACurrentMediaTime()
-                progress(time)
+        queue.async { [self] in
+          completion = done
+          if cancelled { finish(); return }
+          var told = 0.0
+          input.requestMediaDataWhenReady(on: queue) { [self] in
+            while input.isReadyForMoreMediaData, !finished {
+              let more = autoreleasepool { () -> Bool in
+                guard !cancelled, let buffer = output.copyNextSampleBuffer() else { return false }
+                let time = CMSampleBufferGetPresentationTimeStamp(buffer)
+                if CACurrentMediaTime() - told > 0.25 {
+                  told = CACurrentMediaTime()
+                  progress(time)
+                }
+                return input.append(buffer)
               }
-              return input.append(buffer)
-            }
-            if !more {
-              finished = true
-              input.markAsFinished()
-              done.resume()
+              if !more { finish() }
             }
           }
         }
@@ -322,7 +368,7 @@ final class ExportEngine {
       } catch {
         throw mediaError("save", "The video could not be saved to Photos.")
       }
-      return (Folder.exports.uri(file.lastPathComponent), "Saved to Photos")
+      return (Folder.exports.uri(file.deletingLastPathComponent().lastPathComponent + "/" + file.lastPathComponent), "Saved to Photos")
     }
     return (try toFiles(file), "Saved to the Files app, under FreeEdit")
   }

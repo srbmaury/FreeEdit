@@ -16,9 +16,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Makes narration with the voices installed on the phone. */
 class SpeechEngine(private val context: Context) {
+    private val mutex = Mutex()
     private var tts: TextToSpeech? = null
     private var ready: CompletableDeferred<Boolean>? = null
 
@@ -27,9 +30,9 @@ class SpeechEngine(private val context: Context) {
             ready = result
             tts = TextToSpeech(context.applicationContext) { result.complete(it == TextToSpeech.SUCCESS) }
         }
-        if (waiting.await()) return tts
+        if (withTimeoutOrNull(15_000) { waiting.await() } == true) return tts
         // A speech app may be installed or turned on later.
-        release()
+        if (ready === waiting) release()
         return null
     }
 
@@ -73,7 +76,7 @@ class SpeechEngine(private val context: Context) {
         return real + offline.filter { it.name.endsWith("-language") && it.locale !in covered }
     }
 
-    suspend fun generate(text: String, voice: String, rate: Double, file: File) {
+    suspend fun generate(text: String, voice: String, rate: Double, file: File) = mutex.withLock {
         val tts = engine() ?: throw IOException("This phone has no text-to-speech voices.")
         val chosen = withContext(Dispatchers.IO) { usable(tts).firstOrNull { it.name == voice } }
             ?: throw IOException("This voice is no longer on the phone. Choose another one.")
@@ -81,13 +84,14 @@ class SpeechEngine(private val context: Context) {
             withTimeoutOrNull(120_000) {
                 suspendCancellableCoroutine<Unit> { result ->
                     val id = UUID.randomUUID().toString()
+                    val completed = java.util.concurrent.atomic.AtomicBoolean(false)
                     fun fail() {
-                        if (result.isActive) result.resumeWithException(IOException("The speech could not be made. Please try again."))
+                        if (completed.compareAndSet(false, true) && result.isActive) result.resumeWithException(IOException("The speech could not be made. Please try again."))
                     }
                     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {}
                         override fun onDone(utteranceId: String?) {
-                            if (utteranceId == id && result.isActive) result.resume(Unit)
+                            if (utteranceId == id && completed.compareAndSet(false, true) && result.isActive) result.resume(Unit)
                         }
 
                         @Deprecated("Deprecated in Java")
@@ -105,7 +109,7 @@ class SpeechEngine(private val context: Context) {
                             }
                         }
                     })
-                    result.invokeOnCancellation { tts.stop() }
+                    result.invokeOnCancellation { completed.set(true); tts.stop() }
                     tts.setSpeechRate(rate.toFloat())
                     if (tts.setVoice(chosen) != TextToSpeech.SUCCESS ||
                         tts.synthesizeToFile(text, Bundle(), file, id) != TextToSpeech.SUCCESS

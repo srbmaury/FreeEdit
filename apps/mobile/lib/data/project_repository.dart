@@ -129,15 +129,28 @@ class ProjectRepository {
     final rows = await _db.select(_db.projects).get();
     await (_db.delete(_db.projects)..where((p) => p.id.equals(id))).go();
     // If any edit is unreadable its media is unknown, so nothing is released.
-    if (rows.any((r) => _tryDecode(r.doc) == null)) return const [];
+    final docs = {for (final r in rows) r.id: _tryDecode(r.doc)};
+    if (docs.values.any((doc) => doc == null)) return const [];
     Set<String> uris(Iterable<ProjectRow> list) => {
       for (final r in list)
-        for (final uri in _uris(_decode(r.doc))) uri,
+        for (final uri in _uris(docs[r.id]!)) uri,
     };
     return uris(rows.where((r) => r.id == id))
         .difference(uris(rows.where((r) => r.id != id)))
         .toList();
   });
+
+  /// The given media that no project uses. Nothing if an edit is unreadable.
+  Future<List<String>> unused(List<String> uris) async {
+    final rows = await _db.select(_db.projects).get();
+    final docs = [for (final r in rows) _tryDecode(r.doc)];
+    if (docs.contains(null)) return const [];
+    final used = {for (final d in docs) ..._uris(d!)};
+    return [
+      for (final u in uris)
+        if (!used.contains(u)) u,
+    ];
+  }
 
   static Iterable<String> _uris(EditDoc doc) => doc.sources
       .map((s) => s.uri)

@@ -177,16 +177,38 @@ class ExportController extends Notifier<ExportJob?> {
     }
   }
 
-  void cancel() {
+  Future<void> cancel() async {
     if (state case final job? when job.active) {
-      unawaited(ref.read(mediaProvider).host.cancelExport(job.jobId));
+      try {
+        await ref.read(mediaProvider).host.cancelExport(job.jobId);
+      } catch (e) {
+        debugPrint('Export cancellation failed: $e');
+        if (!ref.mounted || state?.jobId != job.jobId || !state!.active) return;
+        final status = await ref
+            .read(mediaProvider)
+            .host
+            .exportStatus()
+            .catchError((Object e) {
+              debugPrint('Export status recovery failed: $e');
+              return null;
+            });
+        if (!ref.mounted || state?.jobId != job.jobId) return;
+        if (status != null && status.event.jobId == job.jobId) {
+          _onEvent(status.event);
+        }
+      }
     }
   }
 
-  void clear() {
-    if (state == null || state!.active) return;
-    state = null;
-    unawaited(ref.read(mediaProvider).host.clearExport());
+  Future<void> clear() async {
+    final job = state;
+    if (job == null || job.active) return;
+    try {
+      await ref.read(mediaProvider).host.clearExport();
+      if (ref.mounted && state?.jobId == job.jobId) state = null;
+    } catch (e) {
+      debugPrint('Export state cleanup failed: $e');
+    }
   }
 }
 

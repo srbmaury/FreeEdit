@@ -18,6 +18,13 @@ const s = 1000000;
 final _samples = Directory('${Directory.systemTemp.path}/samples');
 String file(String name) => 'file://${_samples.path}/$name';
 
+Future<ExportStatus> _running(MediaHost host) async {
+  while (true) {
+    final status = await host.exportStatus();
+    if (status != null) return status;
+  }
+}
+
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   // Android's media service can't read files owned by the shell.
@@ -559,6 +566,30 @@ void main() {
     expect(e.phase, ExportPhase.cancelled);
     expectDone(await export(doc), doc);
   });
+
+  testWidgets('cancels before the first frame', (_) async {
+    final doc = await open(['talk.mp4']);
+    final done = engine.exportEvents.firstWhere(
+      (e) => e.phase.index >= ExportPhase.done.index,
+    );
+    final started = export(doc);
+    unawaited(host.cancelExport((await _running(host)).event.jobId));
+    expect((await done).phase, ExportPhase.cancelled);
+    await started;
+    expect(await host.exportStatus(), null);
+    expectDone(await export(doc), doc);
+  });
+
+  testWidgets('keeps only the last export for sharing', (_) async {
+    final doc = await open(['silent.mp4']);
+    for (var i = 0; i < 2; i++) {
+      expectDone(await export(doc), doc);
+    }
+    final cache = Directory(
+      '${Directory.systemTemp.parent.path}/Library/Caches/exports',
+    );
+    expect(cache.listSync().length, lessThanOrEqualTo(1));
+  }, skip: !Platform.isIOS);
 
   testWidgets('remembers a finished export until it is cleared', (_) async {
     final doc = await open(['silent.mp4']);

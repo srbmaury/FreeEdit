@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../data/project_repository.dart';
 import '../../domain/history.dart';
 import '../../domain/project.dart';
 import '../../domain/timeline.dart';
@@ -15,6 +16,7 @@ class EditorState {
   const EditorState({
     this.loading = true,
     this.error,
+    this.saveError,
     this.name = '',
     this.doc = const EditDoc(),
     this.draft,
@@ -27,6 +29,9 @@ class EditorState {
 
   final bool loading;
   final String? error;
+
+  /// Set while the latest change is not on disk.
+  final String? saveError;
   final String name;
 
   /// The saved edit, and the unsaved change an open tool is showing.
@@ -43,6 +48,8 @@ class EditorState {
 
   EditorState copyWith({
     bool? loading,
+    String? Function()? error,
+    String? Function()? saveError,
     String? name,
     EditDoc? doc,
     EditDoc? Function()? draft,
@@ -50,10 +57,11 @@ class EditorState {
     bool? canUndo,
     bool? canRedo,
     List<MediaSource>? missing,
-    PreviewTextures? textures,
+    PreviewTextures? Function()? textures,
   }) => EditorState(
     loading: loading ?? this.loading,
-    error: error,
+    error: error == null ? this.error : error(),
+    saveError: saveError == null ? this.saveError : saveError(),
     name: name ?? this.name,
     doc: doc ?? this.doc,
     draft: draft == null ? this.draft : draft(),
@@ -61,7 +69,7 @@ class EditorState {
     canUndo: canUndo ?? this.canUndo,
     canRedo: canRedo ?? this.canRedo,
     missing: missing ?? this.missing,
-    textures: textures ?? this.textures,
+    textures: textures == null ? this.textures : textures(),
   );
 }
 
@@ -71,8 +79,10 @@ class EditorController extends Notifier<EditorState> {
 
   late History<EditDoc> _history;
   late MediaEngine _media;
+  late ProjectRepository _repo;
   Future<void> _saving = Future.value();
   Timer? _previewTimer;
+  int _saveRevision = 0;
 
   /// Kept outside [state] because it changes on every frame.
   final preview = ValueNotifier(
@@ -82,11 +92,16 @@ class EditorController extends Notifier<EditorState> {
   @override
   EditorState build() {
     _media = ref.watch(mediaProvider);
+    _repo = ref.watch(projectsRepoProvider);
     final states = _media.previewStates.listen((s) => preview.value = s);
     ref.onDispose(() {
       states.cancel();
       _previewTimer?.cancel();
-      unawaited(_media.host.releasePreview());
+      unawaited(
+        _media.host.releasePreview().catchError((Object e) {
+          debugPrint('Preview release failed: $e');
+        }),
+      );
       preview.dispose();
     });
     unawaited(_load());
@@ -137,15 +152,28 @@ class EditorController extends Notifier<EditorState> {
       0,
       doc.durationUs > 0 ? doc.durationUs - 1 : 0,
     );
-    unawaited(_media.host.setPreview(MediaEngine.plan(doc), position));
+    _platform(_media.host.setPreview(MediaEngine.plan(doc), position));
   }
 
   void _save(EditDoc doc) {
     final repo = ref.read(projectsRepoProvider);
     // Writes are chained so an older edit can never land after a newer one.
-    _saving = _saving
-        .then((_) => repo.saveDoc(projectId, doc))
-        .catchError((Object e) => debugPrint('Autosave failed: $e'));
+    final revision = ++_saveRevision;
+    _saving = _saving.then((_) async {
+      try {
+        await repo.saveDoc(projectId, doc);
+        if (ref.mounted && revision == _saveRevision) {
+          state = state.copyWith(saveError: () => null);
+        }
+      } catch (e) {
+        debugPrint('Autosave failed: $e');
+        if (ref.mounted && revision == _saveRevision) {
+          state = state.copyWith(
+            saveError: () => 'Changes could not be saved. Please retry.',
+          );
+        }
+      }
+    });
   }
 
   void _sync({int? atUs}) {
@@ -220,14 +248,24 @@ class EditorController extends Notifier<EditorState> {
 
   void deleteSelected() => apply(state.doc.deleteClip(state.selected));
 
+  /// Lets go of picked files, except those a project already uses.
+  Future<void> _release(List<MediaSource> sources) async {
+    final unused = await _repo.unused([for (final s in sources) s.uri]);
+    if (unused.isNotEmpty) await _media.host.releaseUris(unused);
+  }
+
   Future<List<String>> addMedia() async {
     final kind = state.doc.hasVideo ? PickKind.video : PickKind.audio;
     final result = await _media.import(kind);
-    if (!ref.mounted || result.sources.isEmpty) return result.problems;
+    if (!ref.mounted) {
+      await _release(result.sources);
+      return result.problems;
+    }
+    if (result.sources.isEmpty) return result.problems;
     try {
       apply(state.doc.addMedia(result.sources, ProjectId.next));
     } on EditException catch (e) {
-      await _media.host.releaseUris([for (final s in result.sources) s.uri]);
+      await _release(result.sources);
       return [...result.problems, e.message];
     }
     return result.problems;
@@ -237,16 +275,22 @@ class EditorController extends Notifier<EditorState> {
   Future<String?> relink(MediaSource source) async {
     final kind = source.hasVideo ? PickKind.video : PickKind.audio;
     final result = await _media.import(kind, multiple: false);
-    if (!ref.mounted) return null;
+    if (!ref.mounted) {
+      await _release(result.sources);
+      return null;
+    }
     if (result.sources.isEmpty) return result.problems.firstOrNull;
     final found = result.sources.first;
     final sameLength =
         (found.durationUs - source.durationUs).abs() <= 100000 &&
-        found.hasVideo == source.hasVideo;
+        found.hasVideo == source.hasVideo &&
+        found.hasAudio == source.hasAudio &&
+        (!source.hasVideo ||
+            (found.width == source.width && found.height == source.height));
     if (!sameLength) {
-      await _media.host.releaseUris([found.uri]);
-      return 'That isn’t the same recording. Choose the file with length '
-          '${source.durationUs ~/ 1000000} seconds.';
+      await _release([found]);
+      return 'That isn’t the same recording. Choose the original file, '
+          '${source.durationUs ~/ 1000000} seconds long.';
     }
     final doc = state.doc.copyWith(
       sources: [
@@ -267,8 +311,25 @@ class EditorController extends Notifier<EditorState> {
     if (ref.mounted) state = state.copyWith(name: name);
   }
 
-  void play() => unawaited(_media.host.play());
-  void pause() => unawaited(_media.host.pause());
+  void _platform(Future<void> operation) {
+    unawaited(
+      operation.catchError((Object e) {
+        debugPrint('Preview operation failed: $e');
+        if (!ref.mounted) return;
+        final p = preview.value;
+        preview.value = PreviewState(
+          positionUs: p.positionUs,
+          playing: false,
+          buffering: false,
+          ended: p.ended,
+          error: MediaEngine.errorText(e),
+        );
+      }),
+    );
+  }
+
+  void play() => _platform(_media.host.play());
+  void pause() => _platform(_media.host.pause());
 
   void seek(int us) {
     final max = state.shown.durationUs;
@@ -282,10 +343,21 @@ class EditorController extends Notifier<EditorState> {
       error: p.error,
       fade: p.fade,
     );
-    unawaited(_media.host.seek(at));
+    _platform(_media.host.seek(at));
   }
 
-  Future<void> flush() => _saving;
+  void retrySave() {
+    state = state.copyWith(saveError: () => null);
+    _save(state.doc);
+  }
+
+  /// Waits for the last change to be saved. Throws if it couldn't be.
+  Future<void> flush() async {
+    await _saving;
+    if (ref.mounted && state.saveError != null) {
+      throw StateError(state.saveError!);
+    }
+  }
 }
 
 abstract final class ProjectId {

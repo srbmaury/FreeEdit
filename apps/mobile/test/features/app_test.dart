@@ -12,6 +12,7 @@ import 'package:freeedit/data/database.dart';
 import 'package:freeedit/data/project_repository.dart';
 import 'package:freeedit/domain/project.dart';
 import 'package:freeedit/features/export/export_screen.dart';
+import 'package:freeedit/features/editor/editor_controller.dart';
 import 'package:freeedit/features/editor/panels/marks_panel.dart';
 import 'package:freeedit/domain/timeline.dart';
 import 'package:freeedit/features/export/export_controller.dart';
@@ -698,6 +699,44 @@ void main() {
     expect(doc.clips, hasLength(2));
     expect(doc.durationUs, 10000000 - 1800000);
     await finish(tester);
+  });
+
+  testWidgets('a change that can’t be saved is kept, and can be retried', (
+    tester,
+  ) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE UPDATE ON projects '
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    final editor =
+        ProviderScope.containerOf(tester.element(find.byTooltip('Undo'))).read(
+          editorProvider((await db.select(db.projects).getSingle()).id)
+              .notifier,
+        );
+    editor.apply(editor.state.doc.splitAt(4000000));
+    await tester.pumpAndSettle();
+    expect(find.text('Changes could not be saved. Please retry.'), findsOne);
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save failed. Retry before exporting.'), findsOne);
+    expect((await saved()).clips, hasLength(1));
+
+    await db.customStatement('DROP TRIGGER full');
+    await tester.tap(find.byTooltip('Retry saving changes'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Retry saving changes'), findsNothing);
+    expect((await saved()).clips, hasLength(2));
+    await finish(tester);
+  });
+
+  test('media a project uses is never let go', () async {
+    await seed();
+    expect(await repo.unused(['content://a', 'content://b']), ['content://b']);
+    await db.close();
   });
 
   testWidgets('unreadable media is named and released', (tester) async {

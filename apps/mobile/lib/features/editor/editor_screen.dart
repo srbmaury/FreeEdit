@@ -118,18 +118,43 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
 
   Future<void> _export() async {
     _editor.pause();
-    await _editor.flush();
+    try {
+      await _editor.flush();
+    } catch (_) {
+      if (mounted) showMessage(context, 'Save failed. Retry before exporting.');
+      return;
+    }
     if (!mounted) return;
     await context.push('/export/${widget.projectId}');
     if (mounted) await _editor.checkMedia();
   }
 
   @override
-  Widget build(BuildContext context) => Theme(
-    // Colours are judged against a neutral dark frame, whatever the app theme.
-    data: feTheme(Brightness.dark),
-    child: Builder(builder: _build),
-  );
+  Widget build(BuildContext context) {
+    ref.listen(
+      editorProvider(widget.projectId).select((s) => s.saveError),
+      (_, error) => _saveFailed(error),
+    );
+    return Theme(
+      // Colours are judged against a neutral dark frame, whatever the app theme.
+      data: feTheme(Brightness.dark),
+      child: Builder(builder: _build),
+    );
+  }
+
+  void _saveFailed(String? error) {
+    if (error == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          margin: kMessageMargin,
+          persist: false,
+          content: Text(error),
+          action: SnackBarAction(label: 'Retry', onPressed: _editor.retrySave),
+        ),
+      );
+  }
 
   Widget _build(BuildContext context) {
     final state = ref.watch(editorProvider(widget.projectId));
@@ -166,6 +191,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             ),
           ),
           actions: [
+            if (state.saveError != null)
+              IconButton(
+                tooltip: 'Retry saving changes',
+                onPressed: _editor.retrySave,
+                icon: const Icon(Icons.sync_problem),
+              ),
             IconButton(
               tooltip: 'Undo',
               onPressed: ready && state.canUndo && _tool == null
