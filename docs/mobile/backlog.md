@@ -2,7 +2,8 @@
 
 ## Known limitations
 
-- Tested on one Android 16 emulator only. No physical phone, so hardware encoders, HDR footage and performance are unproven.
+- Tested on one Android 16 emulator, and one real phone (OPPO CPH2729, Android 16) where the engine tests pass. HDR footage, long recordings, older Android versions and slow phones are unproven.
+- Thumbnails come from a nearby keyframe, so on some phones they can be about a second off. Exports are not affected.
 - An export goes on when the app is left or swiped away. It stops if the app is force-stopped or the phone restarts, and Android 15 and newer limit it to six hours.
 - Noise removal has only been timed on an emulator on a fast Mac. A slow phone may stutter while previewing it; exports would only take longer.
 - Noise removal is trained on speech and can thin out music.

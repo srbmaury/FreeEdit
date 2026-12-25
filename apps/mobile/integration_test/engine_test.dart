@@ -196,9 +196,41 @@ void main() {
     expect(await level(NoiseRemoval.natural, speed: 2), lessThan(before - 10));
   });
 
-  /// Red and blue (0..255) in the middle of the keyframe nearest [timeUs].
+  final stills = <(String, int), String>{};
+
+  /// A picture of exactly the frame at [timeUs]. Android makes thumbnails from
+  /// a keyframe near the time, on some phones a second off, so there the frame
+  /// is first made the start of a new clip.
+  Future<String> still(String uri, int timeUs, int height) async {
+    if (Platform.isIOS) {
+      return (await host.thumbnails(uri, [timeUs], height)).single;
+    }
+    final clip = stills[(uri, timeUs)] ??= await () async {
+      final p = await host.probe(uri);
+      final source = MediaSource(
+        id: id(),
+        uri: uri,
+        name: 'still',
+        durationUs: p.durationUs,
+        width: p.width,
+        height: p.height,
+        hasVideo: p.hasVideo,
+        hasAudio: p.hasAudio,
+        sizeBytes: p.sizeBytes,
+      );
+      final doc = const EditDoc()
+          .addMedia([source], id)
+          .trim(0, timeUs, timeUs + 300000);
+      final e = await export(doc, bitrate: 6000000);
+      expectDone(e, doc);
+      return e.outputUri!;
+    }();
+    return (await host.thumbnails(clip, [0], height)).single;
+  }
+
+  /// Red and blue (0..255) in the middle of the frame at [timeUs].
   Future<({int red, int blue})> colour(String uri, int timeUs) async {
-    final path = (await host.thumbnails(uri, [timeUs], 96)).single;
+    final path = await still(uri, timeUs, 96);
     final codec = await ui.instantiateImageCodec(File(path).readAsBytesSync());
     final image = (await codec.getNextFrame()).image;
     final data = (await image.toByteData())!;
@@ -349,7 +381,7 @@ void main() {
     String uri,
     int timeUs,
   ) async {
-    final path = (await host.thumbnails(uri, [timeUs], 180)).single;
+    final path = await still(uri, timeUs, 180);
     final codec = await ui.instantiateImageCodec(File(path).readAsBytesSync());
     final image = (await codec.getNextFrame()).image;
     return (
