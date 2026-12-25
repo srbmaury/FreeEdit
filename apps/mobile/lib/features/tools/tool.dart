@@ -16,6 +16,12 @@ enum Tool {
   ),
   filters('Filters', 'Warm, cool or mono', Icons.tune, 'Video'),
   compress('Compress', 'Make a smaller file', Icons.compress, 'Video'),
+  noise(
+    'Noise removal',
+    'Clean up background noise',
+    Icons.noise_control_off,
+    'Audio',
+  ),
   silence('Silence removal', 'Cut quiet sections', Icons.graphic_eq, 'Audio'),
   volume(
     'Volume',
@@ -36,7 +42,7 @@ enum Tool {
   final IconData icon;
   final String group;
 
-  static const quick = [trim, silence, merge, subtitles, crop, speed];
+  static const quick = [trim, noise, silence, merge, subtitles, crop];
 
   bool get opensExport => this == compress || this == extractAudio;
 }

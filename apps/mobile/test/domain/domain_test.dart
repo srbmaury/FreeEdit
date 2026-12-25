@@ -122,6 +122,22 @@ void main() {
     );
   });
 
+  test('noise removal is saved, and older projects open without it', () {
+    final doc = two().updateClip(
+      0,
+      (c) => c.copyWith(noise: NoiseRemoval.strongest),
+    );
+    final json = jsonDecode(jsonEncode(doc.toJson())) as Map<String, Object?>;
+    expect(EditDoc.fromJson(json).clips.first.noise, NoiseRemoval.strongest);
+    for (final c in json['clips'] as List) {
+      (c as Map).remove('noise');
+    }
+    expect(EditDoc.fromJson(json).clips.first.noise, NoiseRemoval.off);
+    expect(NoiseRemoval.off.kept, null);
+    expect(NoiseRemoval.strongest.kept, 0);
+    expect(NoiseRemoval.natural.kept, closeTo(.126, .001));
+  });
+
   test('history is bounded and clears redo on a new edit', () {
     final h = History(0, limit: 2)
       ..push(1)

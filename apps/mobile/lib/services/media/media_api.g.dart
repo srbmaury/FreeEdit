@@ -247,6 +247,7 @@ class PlanClip {
     required this.outUs,
     required this.speed,
     required this.volume,
+    this.noiseKept,
     required this.look,
     required this.lookIntensity,
   });
@@ -263,6 +264,9 @@ class PlanClip {
 
   double volume;
 
+  /// Share of the background noise to leave in, or null to leave the sound alone.
+  double? noiseKept;
+
   String look;
 
   double lookIntensity;
@@ -275,6 +279,7 @@ class PlanClip {
       outUs,
       speed,
       volume,
+      noiseKept,
       look,
       lookIntensity,
     ];
@@ -293,8 +298,9 @@ class PlanClip {
       outUs: result[3]! as int,
       speed: result[4]! as double,
       volume: result[5]! as double,
-      look: result[6]! as String,
-      lookIntensity: result[7]! as double,
+      noiseKept: result[6] as double?,
+      look: result[7]! as String,
+      lookIntensity: result[8]! as double,
     );
   }
 
@@ -313,6 +319,7 @@ class PlanClip {
         _deepEquals(outUs, other.outUs) &&
         _deepEquals(speed, other.speed) &&
         _deepEquals(volume, other.volume) &&
+        _deepEquals(noiseKept, other.noiseKept) &&
         _deepEquals(look, other.look) &&
         _deepEquals(lookIntensity, other.lookIntensity);
   }
@@ -323,7 +330,7 @@ class PlanClip {
 
   @override
   String toString() {
-    return 'PlanClip(uri: $uri, sourceDurationUs: $sourceDurationUs, inUs: $inUs, outUs: $outUs, speed: $speed, volume: $volume, look: $look, lookIntensity: $lookIntensity)';
+    return 'PlanClip(uri: $uri, sourceDurationUs: $sourceDurationUs, inUs: $inUs, outUs: $outUs, speed: $speed, volume: $volume, noiseKept: $noiseKept, look: $look, lookIntensity: $lookIntensity)';
   }
 }
 

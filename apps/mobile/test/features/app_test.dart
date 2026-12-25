@@ -224,6 +224,35 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('noise removal can be compared, applied and undone', (
+    tester,
+  ) async {
+    final id = await seed();
+    await start(tester);
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/editor/$id?tool=noise');
+    await tester.pumpAndSettle();
+    double? kept() => host.plan!.clips.single.noiseKept;
+    expect(kept(), closeTo(.126, .001));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Original'));
+    await tester.pumpAndSettle();
+    expect(kept(), null);
+    await tester.tap(find.text('Strongest'));
+    await tester.pumpAndSettle();
+    expect(kept(), 0);
+    // Applying while the original is playing still applies the cleaning.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Original'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect(kept(), 0);
+    expect((await saved()).clips.single.noise, NoiseRemoval.strongest);
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(kept(), null);
+    await finish(tester);
+  });
+
   testWidgets('silence removal cuts the chosen sections', (tester) async {
     await seed();
     await start(tester);

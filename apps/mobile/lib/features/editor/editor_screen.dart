@@ -252,6 +252,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       Tool.crop => CropPanel(id, onClose: _close),
       Tool.speed => SpeedPanel(id, onClose: _close),
       Tool.volume => VolumePanel(id, onClose: _close),
+      Tool.noise => NoisePanel(id, onClose: _close),
       Tool.filters => FilterPanel(id, onClose: _close),
       Tool.text => TextPanel(
         id,
@@ -318,6 +319,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
               state.doc.clips.length > 1 ? _delete : null,
             ),
             tool(Tool.volume, enabled: audio),
+            tool(Tool.noise, enabled: audio, label: 'Noise'),
             tool(Tool.text, enabled: video),
             tool(Tool.speed),
             tool(Tool.crop, enabled: video),

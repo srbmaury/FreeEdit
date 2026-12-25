@@ -165,6 +165,29 @@ void main() {
     expect(left, isEmpty);
   });
 
+  testWidgets('removes background noise without changing the length', (
+    _,
+  ) async {
+    final doc = await open(['noise.mp4']);
+    Future<double> level(NoiseRemoval noise, {double speed = 1}) async {
+      final edit = doc.updateClip(
+        0,
+        (c) => c.copyWith(noise: noise, speed: speed),
+      );
+      final e = await export(edit);
+      expectDone(e, edit);
+      final db = await host.loudness(e.outputUri!, kLoudnessWindowUs);
+      // Skip the first second, while the model learns the noise.
+      final rest = db.skip(50).toList();
+      return rest.reduce((a, b) => a + b) / rest.length;
+    }
+
+    final before = await level(NoiseRemoval.off);
+    expect(await level(NoiseRemoval.gentle), closeTo(before - 10, 3));
+    expect(await level(NoiseRemoval.strongest), lessThan(before - 20));
+    expect(await level(NoiseRemoval.natural, speed: 2), lessThan(before - 10));
+  });
+
   testWidgets('saves only the sound', (_) async {
     final doc = await open(['talk.mp4']);
     expectDone(await export(doc, audioOnly: true), doc);
@@ -209,7 +232,8 @@ void main() {
   });
 
   testWidgets('previews, seeks and plays to the end', (_) async {
-    final doc = await open(['talk.mp4', 'portrait.mp4']);
+    final doc = (await open(['talk.mp4', 'portrait.mp4']))
+        .updateAllClips((c) => c.copyWith(noise: NoiseRemoval.natural));
     await host.createPreview();
     final states = <PreviewState>[];
     final sub = engine.previewStates.listen(states.add);

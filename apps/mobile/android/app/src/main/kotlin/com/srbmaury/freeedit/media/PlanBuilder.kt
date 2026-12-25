@@ -1,5 +1,6 @@
 package com.srbmaury.freeedit.media
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -18,6 +19,7 @@ import androidx.media3.common.SpeedParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.Size
@@ -36,7 +38,7 @@ import kotlin.math.roundToInt
 /** Turns an edit plan into the one Media3 composition used by both preview and export. */
 @OptIn(UnstableApi::class, ExperimentalApi::class)
 object PlanBuilder {
-    fun build(plan: EditPlan, audioOnly: Boolean = false, maxFps: Int? = null): Composition {
+    fun build(context: Context, plan: EditPlan, audioOnly: Boolean = false, maxFps: Int? = null): Composition {
         require(plan.clips.isNotEmpty()) { "Nothing to play" }
         val video = plan.hasVideo && !audioOnly
         val tracks = buildSet {
@@ -44,7 +46,7 @@ object PlanBuilder {
             if (plan.hasAudio || !video) add(C.TRACK_TYPE_AUDIO)
         }
         val sequence = EditedMediaItemSequence.Builder(tracks)
-            .addItems(plan.clips.map { item(it, plan, video, C.TRACK_TYPE_AUDIO in tracks, maxFps) })
+            .addItems(plan.clips.map { item(context, it, plan, video, C.TRACK_TYPE_AUDIO in tracks, maxFps) })
             .build()
         val overlays: List<Effect> =
             if (video && plan.texts.isNotEmpty()) listOf(OverlayEffect(listOf(TextLayer(plan.texts))))
@@ -55,7 +57,14 @@ object PlanBuilder {
             .build()
     }
 
-    private fun item(clip: PlanClip, plan: EditPlan, video: Boolean, audio: Boolean, maxFps: Int?): EditedMediaItem {
+    private fun item(
+        context: Context,
+        clip: PlanClip,
+        plan: EditPlan,
+        video: Boolean,
+        audio: Boolean,
+        maxFps: Int?,
+    ): EditedMediaItem {
         val media = MediaItem.Builder()
             .setUri(Uri.parse(clip.uri))
             .setClippingConfiguration(
@@ -66,6 +75,11 @@ object PlanBuilder {
             )
             .build()
         val sound = buildList<AudioProcessor> {
+            val noise = clip.noiseKept
+            if (audio && noise != null) {
+                add(SonicAudioProcessor().apply { setOutputSampleRateHz(NoiseModel.SAMPLE_RATE) })
+                add(NoiseProcessor(context.applicationContext, noise.toFloat()))
+            }
             if (audio && clip.volume != 1.0) add(gain(clip.volume.toFloat()))
         }
         val picture = buildList<Effect> {

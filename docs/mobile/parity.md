@@ -13,7 +13,7 @@
 | SRT captions | Import | Import and edit |
 | Silence removal | Yes | Yes, with a review of each section |
 | Colour filters | No | Warm, cool, mono |
-| Noise removal | Yes | No |
+| Noise removal | Whole project, DeepFilterNet3 | Per clip or all clips, the same model and strengths, on the phone |
 | Narration (text to speech) | Yes | No |
 | Annotations, masks, cursor highlights | Yes | No |
 | Presenter inset, background replacement | Yes | No |

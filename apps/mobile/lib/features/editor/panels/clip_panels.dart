@@ -350,6 +350,97 @@ class _VolumePanelState extends ConsumerState<VolumePanel> with _Editing {
   }
 }
 
+class NoisePanel extends _Panel {
+  const NoisePanel(super.projectId, {super.key, required super.onClose});
+  @override
+  ConsumerState<NoisePanel> createState() => _NoisePanelState();
+}
+
+class _NoisePanelState extends ConsumerState<NoisePanel> with _Editing {
+  late NoiseRemoval _level;
+  bool _original = false;
+  bool _all = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final s = ref.read(editorProvider(widget.projectId));
+    final now = s.clip.noise;
+    _level = now == NoiseRemoval.off ? NoiseRemoval.natural : now;
+    // Let the first press of play demonstrate the suggestion.
+    if (_level != now && s.doc.source(s.clip).hasAudio) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _show();
+      });
+    }
+  }
+
+  void _show() => change(
+    (c) => c.copyWith(noise: _original ? NoiseRemoval.off : _level),
+    all: _all,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final saved = s.doc.clips[s.selected].noise;
+    if (!s.doc.source(s.clip).hasAudio) {
+      return ToolPanel(
+        title: 'Noise removal',
+        hint: 'This clip has no sound. Choose another clip in the timeline.',
+        action: 'Done',
+        onClose: widget.onClose,
+        onApply: () {},
+        children: const [],
+      );
+    }
+    return ToolPanel(
+      title: 'Noise removal',
+      hint: 'Best for speech. It can thin out music.',
+      onClose: widget.onClose,
+      onApply: _level == saved && !_all
+          ? null
+          : () {
+              _original = false;
+              _show();
+              editor.applyDraft();
+            },
+      children: [
+        ChoiceRow(
+          label: 'Strength',
+          options: {for (final n in NoiseRemoval.values) n: n.label},
+          value: _level,
+          onChanged: (v) {
+            setState(() {
+              _level = v;
+              _original = false;
+            });
+            _show();
+          },
+        ),
+        if (_level != NoiseRemoval.off)
+          ChoiceRow(
+            label: 'Listen to',
+            options: const {true: 'Original', false: 'Cleaned'},
+            value: _original,
+            onChanged: (v) {
+              setState(() => _original = v);
+              _show();
+            },
+          ),
+        _AllClips(
+          count: s.doc.clips.length,
+          value: _all,
+          onChanged: (v) {
+            setState(() => _all = v);
+            _show();
+          },
+        ),
+      ],
+    );
+  }
+}
+
 class FilterPanel extends _Panel {
   const FilterPanel(super.projectId, {super.key, required super.onClose});
   @override

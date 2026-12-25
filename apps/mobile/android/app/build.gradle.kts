@@ -19,8 +19,15 @@ val admobAppId = providers.gradleProperty("admobAppId")
 android {
     namespace = "com.srbmaury.freeedit"
     compileSdk = flutter.compileSdkVersion
-    // Any installed NDK works: FreeEdit has no native code of its own.
+    // Builds src/main/cpp. Pass -PfreeeditNdk=... to use an NDK that is already installed.
     ndkVersion = providers.gradleProperty("freeeditNdk").getOrElse(flutter.ndkVersion)
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
