@@ -36,8 +36,12 @@ RUN if [ "$INSTALL_BACKGROUND" = "true" ]; then \
       python -m venv .venv-background && \
       python -m pip --python .venv-background install --no-cache-dir --group background; fi
 
-# Bake the DeepFilterNet3 model into the image so cold starts don't download it
-RUN python -c "from df.enhance import init_df; init_df(log_level='ERROR')"
+# Bake the DeepFilterNet3 model into the image so cold starts don't download it.
+# GitHub sometimes answers 503, so wait and try again before giving up.
+RUN for wait in 10 30 60 0; do \
+      python -c "from df.enhance import init_df; init_df(log_level='ERROR')" && exit 0; \
+      sleep "$wait"; \
+    done; exit 1
 
 COPY backend backend
 ARG INSTALL_TTS=false
