@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
+import android.webkit.MimeTypeMap
 import com.srbmaury.freeedit.MediaPickers
 import io.flutter.embedding.engine.FlutterEngine
 import java.io.File
@@ -167,6 +168,19 @@ class MediaHostImpl(
                 file.delete()
                 throw IOException("This voice made no sound. Try another voice.")
             }
+        }
+    }
+
+    override suspend fun saveSpeech(uri: String, fileName: String): String = background {
+        val file = File(Uri.parse(uri).path ?: throw FileNotFoundException())
+        // Phones disagree on the type of a WAV file, and add an ending if it is not theirs.
+        val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension) ?: "audio/x-wav"
+        try {
+            ExportEngine.save(activity, file, fileName, mime, audio = true).toString()
+        } catch (e: FileNotFoundException) {
+            throw e
+        } catch (e: Exception) {
+            throw IOException("The audio could not be saved to your phone.")
         }
     }
 

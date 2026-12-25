@@ -322,6 +322,17 @@ void main() {
     final speech = await host.speak(text, voices.first.id, 1);
     expect(speech.durationUs, inInclusiveRange(1 * s, 6 * s));
     expect(slow.durationUs, greaterThan(speech.durationUs * 1.1));
+    for (var i = 0; i < 2; i++) {
+      // The second one must not replace the first.
+      final copy = await host.saveSpeech(
+        speech.uri,
+        'freeedit-test-speech.wav',
+      );
+      final saved = await host.probe(copy);
+      expect(saved.name, startsWith('freeedit-test-speech'));
+      expect(saved.name, endsWith('.wav'));
+      expect(saved.durationUs, closeTo(speech.durationUs, 50000));
+    }
     Narration at(int us, {double volume = 1}) => Narration(
       id: '$us',
       uri: speech.uri,

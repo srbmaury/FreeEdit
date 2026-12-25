@@ -324,6 +324,11 @@ final class ExportEngine {
       }
       return (Folder.exports.uri(file.lastPathComponent), "Saved to Photos")
     }
+    return (try toFiles(file), "Saved to the Files app, under FreeEdit")
+  }
+
+  /// Moves a file to the folder shown in the Files app, without replacing anything there.
+  static func toFiles(_ file: URL) throws -> String {
     let folder = Folder.documents.url
     let name = file.deletingPathExtension().lastPathComponent
     var target = folder.appendingPathComponent(file.lastPathComponent)
@@ -337,7 +342,7 @@ final class ExportEngine {
     } catch {
       throw mediaError("save", "The file could not be saved to your phone.")
     }
-    return (Folder.documents.uri(target.lastPathComponent), "Saved to the Files app, under FreeEdit")
+    return Folder.documents.uri(target.lastPathComponent)
   }
 
   private func failure(_ jobId: String, _ code: String, _ message: String) -> ExportEvent {

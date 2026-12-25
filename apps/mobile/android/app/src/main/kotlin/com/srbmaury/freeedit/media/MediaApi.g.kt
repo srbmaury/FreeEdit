@@ -616,7 +616,9 @@ data class PlanNarration (
 data class SpeechVoice (
   val id: String,
   val language: String,
-  val languageName: String
+  val languageName: String,
+  /** Null when the phone only has a code for it. */
+  val name: String? = null
 )
  {
   companion object {
@@ -624,7 +626,8 @@ data class SpeechVoice (
       val id = pigeonVar_list[0] as String
       val language = pigeonVar_list[1] as String
       val languageName = pigeonVar_list[2] as String
-      return SpeechVoice(id, language, languageName)
+      val name = pigeonVar_list[3] as String?
+      return SpeechVoice(id, language, languageName, name)
     }
   }
   fun toList(): List<Any?> {
@@ -632,6 +635,7 @@ data class SpeechVoice (
       id,
       language,
       languageName,
+      name,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -642,7 +646,7 @@ data class SpeechVoice (
       return true
     }
     val other = other as SpeechVoice
-    return MediaApiPigeonUtils.deepEquals(this.id, other.id) && MediaApiPigeonUtils.deepEquals(this.language, other.language) && MediaApiPigeonUtils.deepEquals(this.languageName, other.languageName)
+    return MediaApiPigeonUtils.deepEquals(this.id, other.id) && MediaApiPigeonUtils.deepEquals(this.language, other.language) && MediaApiPigeonUtils.deepEquals(this.languageName, other.languageName) && MediaApiPigeonUtils.deepEquals(this.name, other.name)
   }
 
   override fun hashCode(): Int {
@@ -650,10 +654,11 @@ data class SpeechVoice (
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.id)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.language)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.languageName)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.name)
     return result
   }
   override fun toString(): String {
-    return "SpeechVoice(id=$id, language=$language, languageName=$languageName)"
+    return "SpeechVoice(id=$id, language=$language, languageName=$languageName, name=$name)"
   }
 }
 
@@ -1234,6 +1239,8 @@ interface MediaHost {
   suspend fun speak(text: String, voice: String, rate: Double): SpeechResult
   fun stopSpeaking()
   fun openVoiceSettings()
+  /** Saves a copy of speech where the user can find it. Returns the copy. */
+  suspend fun saveSpeech(uri: String, fileName: String): String
   /** Deletes older narration that no project uses any more. */
   fun keepNarrations(uris: List<String>)
   fun startExport(request: ExportRequest)
@@ -1542,6 +1549,26 @@ interface MediaHost {
               MediaApiPigeonUtils.wrapError(exception)
             }
             reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.saveSpeech$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val uriArg = args[0] as String
+            val fileNameArg = args[1] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.saveSpeech(uriArg, fileNameArg))
+              } catch (exception: Throwable) {
+                MediaApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
           }
         } else {
           channel.setMessageHandler(null)

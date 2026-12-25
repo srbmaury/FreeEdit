@@ -143,38 +143,58 @@ class ExportEngine(
 
     private fun publish(current: Job): Uri? {
         val audio = current.request.audioOnly
-        val resolver = context.contentResolver
-        val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
-        val table = if (audio) MediaStore.Audio.Media.getContentUri(volume)
-        else MediaStore.Video.Media.getContentUri(volume)
-        val folder = if (audio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, current.request.fileName)
-            put(MediaStore.MediaColumns.MIME_TYPE, if (audio) "audio/mp4" else "video/mp4")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/FreeEdit")
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val uri = resolver.insert(table, values) ?: throw IOException("insert")
-        try {
-            resolver.openOutputStream(uri)!!.use { out ->
-                current.file.inputStream().use { input ->
-                    val buffer = ByteArray(1 shl 16)
-                    while (true) {
-                        if (current.cancelled) {
-                            resolver.delete(uri, null, null)
-                            return null
+        return save(
+            context,
+            current.file,
+            current.request.fileName,
+            if (audio) "audio/mp4" else "video/mp4",
+            audio,
+        ) { current.cancelled }
+    }
+
+    companion object {
+        /** Copies [file] to Music or Movies. Returns null if it was [cancelled]. */
+        fun save(
+            context: Context,
+            file: File,
+            name: String,
+            mime: String,
+            audio: Boolean,
+            cancelled: () -> Boolean = { false },
+        ): Uri? {
+            val resolver = context.contentResolver
+            val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+            val table = if (audio) MediaStore.Audio.Media.getContentUri(volume)
+            else MediaStore.Video.Media.getContentUri(volume)
+            val folder = if (audio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_MOVIES
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, "$folder/FreeEdit")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(table, values) ?: throw IOException("insert")
+            try {
+                resolver.openOutputStream(uri)!!.use { out ->
+                    file.inputStream().use { input ->
+                        val buffer = ByteArray(1 shl 16)
+                        while (true) {
+                            if (cancelled()) {
+                                resolver.delete(uri, null, null)
+                                return null
+                            }
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            out.write(buffer, 0, n)
                         }
-                        val n = input.read(buffer)
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
                     }
                 }
+                resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+                return uri
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
             }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-            return uri
-        } catch (e: Exception) {
-            resolver.delete(uri, null, null)
-            throw e
         }
     }
 

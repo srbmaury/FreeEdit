@@ -145,10 +145,14 @@ class SpeechVoice {
     required this.id,
     required this.language,
     required this.languageName,
+    this.name,
   });
   String id;
   String language;
   String languageName;
+
+  /// Null when the phone only has a code for it.
+  String? name;
 }
 
 class SpeechResult {
@@ -298,6 +302,10 @@ abstract class MediaHost {
   SpeechResult speak(String text, String voice, double rate);
   void stopSpeaking();
   void openVoiceSettings();
+
+  /// Saves a copy of speech where the user can find it. Returns the copy.
+  @async
+  String saveSpeech(String uri, String fileName);
 
   /// Deletes older narration that no project uses any more.
   void keepNarrations(List<String> uris);

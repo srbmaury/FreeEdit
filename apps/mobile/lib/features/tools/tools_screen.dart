@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../design/theme.dart';
 import '../projects/new_project.dart';
@@ -103,7 +104,9 @@ class _ToolsScreenState extends ConsumerState<ToolsScreen> {
                 title: Text(t.label),
                 subtitle: Text(t.hint, style: context.text.bodySmall),
                 trailing: const Icon(Icons.chevron_right),
-                onTap: () => startProject(context, ref, tool: t),
+                onTap: () => t == Tool.narration
+                    ? context.push('/narration')
+                    : startProject(context, ref, tool: t),
               ),
           ],
         ],
