@@ -23,7 +23,6 @@ import kotlin.math.max
 object MediaFiles {
     private const val SILENT_DB = -120.0
     private const val MAX_WINDOWS = 2_000_000
-    private val thumbnailLock = Any()
 
     fun name(context: Context, uri: Uri): String {
         if (uri.scheme == "content") {
@@ -62,7 +61,7 @@ object MediaFiles {
     private fun key(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
         .take(12).joinToString("") { "%02x".format(it) }
 
-    fun thumbnails(context: Context, uri: Uri, timesUs: List<Long>, height: Int): List<String> = synchronized(thumbnailLock) {
+    fun thumbnails(context: Context, uri: Uri, timesUs: List<Long>, height: Int): List<String> {
         require(height in 1..512 && timesUs.size <= 512 && timesUs.all { it >= 0 })
         val revision = revision(context, uri)
         val dir = File(context.cacheDir, "thumbs").apply { mkdirs() }
@@ -90,6 +89,7 @@ object MediaFiles {
         return files.map { if (it.exists()) it.path else "" }
     }
 
+    /** Changes when the file does, so nothing outdated is taken from the cache. */
     private fun revision(context: Context, uri: Uri): String {
         if (uri.scheme == "file") {
             val file = File(uri.path ?: throw IOException("Missing path"))
@@ -100,8 +100,8 @@ object MediaFiles {
                 if (it.moveToFirst()) it.getLong(0) else 0L
             }
         }.getOrNull() ?: 0L
-        return if (modified > 0) "${size(context, uri)}|$modified"
-        else java.util.UUID.randomUUID().toString()
+        // The photo picker gives no date. The size still tells most changes.
+        return "${size(context, uri)}|$modified"
     }
 
     /** Peak level per window in dBFS, cached because decoding a long recording takes a while. */
@@ -193,7 +193,6 @@ object MediaFiles {
                     }
                     decoder.releaseOutputBuffer(o, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
-
                 }
             }
             decoder.stop()

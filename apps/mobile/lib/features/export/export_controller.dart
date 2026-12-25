@@ -184,12 +184,14 @@ class ExportController extends Notifier<ExportJob?> {
       } catch (e) {
         debugPrint('Export cancellation failed: $e');
         if (!ref.mounted || state?.jobId != job.jobId || !state!.active) return;
-        final status = await ref.read(mediaProvider).host.exportStatus().catchError(
-          (Object e) {
-            debugPrint('Export status recovery failed: $e');
-            return null;
-          },
-        );
+        final status = await ref
+            .read(mediaProvider)
+            .host
+            .exportStatus()
+            .catchError((Object e) {
+              debugPrint('Export status recovery failed: $e');
+              return null;
+            });
         if (!ref.mounted || state?.jobId != job.jobId) return;
         if (status != null && status.event.jobId == job.jobId) {
           _onEvent(status.event);

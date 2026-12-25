@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../design/theme.dart';
 import '../features/export/export_controller.dart';
 import '../services/ads/ads.dart';
+import '../services/store/ad_free.dart';
 import 'providers.dart';
 import 'router.dart';
 
@@ -22,6 +23,7 @@ class _FreeEditAppState extends ConsumerState<FreeEditApp> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showExport();
       _tidyUp();
+      unawaited(ref.read(adFreeProvider.notifier).refresh());
     });
   }
 
@@ -44,7 +46,7 @@ class _FreeEditAppState extends ConsumerState<FreeEditApp> {
     final settings = ref.watch(settingsProvider);
     // Consent and ads wait until the welcome screen is done.
     if (settings.onboarded) {
-      if (ref.read(adsProvider) case final ads?) unawaited(ads.start());
+      if (ref.watch(adsProvider) case final ads?) unawaited(ads.start());
     }
     return MaterialApp.router(
       title: 'FreeEdit',

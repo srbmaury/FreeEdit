@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
+import '../../data/project_repository.dart';
 import '../../domain/history.dart';
 import '../../domain/project.dart';
 import '../../domain/timeline.dart';
@@ -16,7 +17,6 @@ class EditorState {
     this.loading = true,
     this.error,
     this.saveError,
-    this.saving = false,
     this.name = '',
     this.doc = const EditDoc(),
     this.draft,
@@ -29,8 +29,9 @@ class EditorState {
 
   final bool loading;
   final String? error;
+
+  /// Set while the latest change is not on disk.
   final String? saveError;
-  final bool saving;
   final String name;
 
   /// The saved edit, and the unsaved change an open tool is showing.
@@ -49,7 +50,6 @@ class EditorState {
     bool? loading,
     String? Function()? error,
     String? Function()? saveError,
-    bool? saving,
     String? name,
     EditDoc? doc,
     EditDoc? Function()? draft,
@@ -62,7 +62,6 @@ class EditorState {
     loading: loading ?? this.loading,
     error: error == null ? this.error : error(),
     saveError: saveError == null ? this.saveError : saveError(),
-    saving: saving ?? this.saving,
     name: name ?? this.name,
     doc: doc ?? this.doc,
     draft: draft == null ? this.draft : draft(),
@@ -80,6 +79,7 @@ class EditorController extends Notifier<EditorState> {
 
   late History<EditDoc> _history;
   late MediaEngine _media;
+  late ProjectRepository _repo;
   Future<void> _saving = Future.value();
   Timer? _previewTimer;
   int _saveRevision = 0;
@@ -92,13 +92,16 @@ class EditorController extends Notifier<EditorState> {
   @override
   EditorState build() {
     _media = ref.watch(mediaProvider);
+    _repo = ref.watch(projectsRepoProvider);
     final states = _media.previewStates.listen((s) => preview.value = s);
     ref.onDispose(() {
       states.cancel();
       _previewTimer?.cancel();
-      unawaited(_media.host.releasePreview().catchError((Object e) {
-        debugPrint('Preview release failed: $e');
-      }));
+      unawaited(
+        _media.host.releasePreview().catchError((Object e) {
+          debugPrint('Preview release failed: $e');
+        }),
+      );
       preview.dispose();
     });
     unawaited(_load());
@@ -156,18 +159,16 @@ class EditorController extends Notifier<EditorState> {
     final repo = ref.read(projectsRepoProvider);
     // Writes are chained so an older edit can never land after a newer one.
     final revision = ++_saveRevision;
-    state = state.copyWith(saving: true);
     _saving = _saving.then((_) async {
       try {
         await repo.saveDoc(projectId, doc);
         if (ref.mounted && revision == _saveRevision) {
-          state = state.copyWith(saving: false, saveError: () => null);
+          state = state.copyWith(saveError: () => null);
         }
       } catch (e) {
         debugPrint('Autosave failed: $e');
         if (ref.mounted && revision == _saveRevision) {
           state = state.copyWith(
-            saving: false,
             saveError: () => 'Changes could not be saved. Please retry.',
           );
         }
@@ -247,18 +248,24 @@ class EditorController extends Notifier<EditorState> {
 
   void deleteSelected() => apply(state.doc.deleteClip(state.selected));
 
+  /// Lets go of picked files, except those a project already uses.
+  Future<void> _release(List<MediaSource> sources) async {
+    final unused = await _repo.unused([for (final s in sources) s.uri]);
+    if (unused.isNotEmpty) await _media.host.releaseUris(unused);
+  }
+
   Future<List<String>> addMedia() async {
     final kind = state.doc.hasVideo ? PickKind.video : PickKind.audio;
     final result = await _media.import(kind);
     if (!ref.mounted) {
-      await _media.host.releaseUris([for (final s in result.sources) s.uri]);
+      await _release(result.sources);
       return result.problems;
     }
     if (result.sources.isEmpty) return result.problems;
     try {
       apply(state.doc.addMedia(result.sources, ProjectId.next));
     } on EditException catch (e) {
-      await _media.host.releaseUris([for (final s in result.sources) s.uri]);
+      await _release(result.sources);
       return [...result.problems, e.message];
     }
     return result.problems;
@@ -269,7 +276,7 @@ class EditorController extends Notifier<EditorState> {
     final kind = source.hasVideo ? PickKind.video : PickKind.audio;
     final result = await _media.import(kind, multiple: false);
     if (!ref.mounted) {
-      await _media.host.releaseUris([for (final s in result.sources) s.uri]);
+      await _release(result.sources);
       return null;
     }
     if (result.sources.isEmpty) return result.problems.firstOrNull;
@@ -281,9 +288,9 @@ class EditorController extends Notifier<EditorState> {
         (!source.hasVideo ||
             (found.width == source.width && found.height == source.height));
     if (!sameLength) {
-      await _media.host.releaseUris([found.uri]);
-      return 'That isn’t the same recording. Choose the file with length '
-          '${source.durationUs ~/ 1000000} seconds.';
+      await _release([found]);
+      return 'That isn’t the same recording. Choose the original file, '
+          '${source.durationUs ~/ 1000000} seconds long.';
     }
     final doc = state.doc.copyWith(
       sources: [
@@ -305,18 +312,20 @@ class EditorController extends Notifier<EditorState> {
   }
 
   void _platform(Future<void> operation) {
-    unawaited(operation.catchError((Object e) {
-      debugPrint('Preview operation failed: $e');
-      if (!ref.mounted) return;
-      final p = preview.value;
-      preview.value = PreviewState(
-        positionUs: p.positionUs,
-        playing: false,
-        buffering: false,
-        ended: p.ended,
-        error: MediaEngine.errorText(e),
-      );
-    }));
+    unawaited(
+      operation.catchError((Object e) {
+        debugPrint('Preview operation failed: $e');
+        if (!ref.mounted) return;
+        final p = preview.value;
+        preview.value = PreviewState(
+          positionUs: p.positionUs,
+          playing: false,
+          buffering: false,
+          ended: p.ended,
+          error: MediaEngine.errorText(e),
+        );
+      }),
+    );
   }
 
   void play() => _platform(_media.host.play());
@@ -337,8 +346,12 @@ class EditorController extends Notifier<EditorState> {
     _platform(_media.host.seek(at));
   }
 
-  void retrySave() => _save(state.doc);
+  void retrySave() {
+    state = state.copyWith(saveError: () => null);
+    _save(state.doc);
+  }
 
+  /// Waits for the last change to be saved. Throws if it couldn't be.
   Future<void> flush() async {
     await _saving;
     if (ref.mounted && state.saveError != null) {

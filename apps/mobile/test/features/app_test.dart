@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -10,6 +11,8 @@ import 'package:freeedit/app/providers.dart';
 import 'package:freeedit/data/database.dart';
 import 'package:freeedit/data/project_repository.dart';
 import 'package:freeedit/domain/project.dart';
+import 'package:freeedit/features/export/export_screen.dart';
+import 'package:freeedit/features/editor/editor_controller.dart';
 import 'package:freeedit/features/editor/panels/marks_panel.dart';
 import 'package:freeedit/domain/timeline.dart';
 import 'package:freeedit/features/export/export_controller.dart';
@@ -17,6 +20,7 @@ import 'package:freeedit/features/narration/voices.dart';
 import 'package:freeedit/features/projects/new_project.dart';
 import 'package:freeedit/features/tools/tool.dart';
 import 'package:freeedit/services/ads/ads.dart';
+import 'package:freeedit/services/store/ad_free.dart';
 import 'package:go_router/go_router.dart';
 import 'package:freeedit/services/media/media_api.g.dart';
 import 'package:freeedit/services/media/media_engine.dart';
@@ -117,20 +121,41 @@ class FakeHost extends MediaHost {
   Future<void> releaseUris(List<String> uris) async => released.addAll(uris);
 }
 
+class FakeStore implements AdFreeStore {
+  String? onSale = '₹9.00 a month';
+  bool? subscribed = false;
+  int bought = 0;
+  final events = StreamController<PurchaseOutcome>.broadcast();
+  @override
+  Stream<PurchaseOutcome> get outcomes => events.stream;
+  @override
+  Future<String?> price() async => onSale;
+  @override
+  Future<bool> owned() async => subscribed ?? (throw StateError('offline'));
+  @override
+  Future<void> buy() async => bought++;
+}
+
 void main() {
   late FakeHost host;
   late MediaEngine engine;
   late AppDatabase db;
   late ProjectRepository repo;
+  late FakeStore store;
 
   setUp(() {
     host = FakeHost();
     engine = MediaEngine(host, listen: false);
     db = AppDatabase(NativeDatabase.memory());
     repo = ProjectRepository(db);
+    store = FakeStore();
   });
 
-  Future<void> start(WidgetTester tester, {bool onboarded = true}) async {
+  Future<void> start(
+    WidgetTester tester, {
+    bool onboarded = true,
+    bool adFree = false,
+  }) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
@@ -140,8 +165,9 @@ void main() {
           databaseProvider.overrideWithValue(db),
           mediaProvider.overrideWithValue(engine),
           adsProvider.overrideWithValue(null),
+          adFreeStoreProvider.overrideWithValue(store),
           initialSettingsProvider.overrideWithValue(
-            AppSettings(onboarded: onboarded),
+            AppSettings(onboarded: onboarded, adFree: adFree),
           ),
         ],
         child: const FreeEditApp(),
@@ -422,6 +448,14 @@ void main() {
     await finish(tester);
   });
 
+  test('projects get different names', () async {
+    for (final name in ['Trip', 'Trip', 'Beach', 'Trip']) {
+      await repo.create(name, const EditDoc());
+    }
+    final names = [for (final p in await repo.watch().first) p.name];
+    expect(names.toSet(), {'Trip', 'Trip 2', 'Trip 3', 'Beach'});
+  });
+
   test('voices and saved speech get names', () {
     SpeechVoice voice(String id, [String? name, String language = 'en']) =>
         SpeechVoice(
@@ -500,6 +534,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(choice).hitTestable(), findsOneWidget, reason: tool);
     }
+    await finish(tester);
+  });
+
+  testWidgets('a small shape can be moved and resized', (tester) async {
+    final id = await seed();
+    await repo.saveDoc(
+      id,
+      (await saved()).withCanvas(ratio: CanvasRatio.vertical),
+    );
+    await start(tester);
+    tester.view.devicePixelRatio = 3;
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/editor/$id?tool=annotate');
+    await tester.pumpAndSettle();
+    final picture = tester.getRect(find.byType(MarkOutline));
+    final before = host.plan!.marks.single;
+    final corner = Offset(
+      picture.left + (before.x + before.w / 2) * picture.width,
+      picture.top + (before.y + before.h / 2) * picture.height,
+    );
+    // From the middle, which is close to the corner here.
+    expect((corner - picture.center).distance, lessThan(28));
+    await tester.dragFrom(picture.center, const Offset(0, -40));
+    await tester.pumpAndSettle();
+    final moved = host.plan!.marks.single;
+    expect(moved.h, before.h);
+    expect(moved.y, lessThan(before.y));
+    // Just outside the corner still resizes.
+    await tester.dragFrom(corner + const Offset(8, -32), const Offset(0, 40));
+    await tester.pumpAndSettle();
+    expect(host.plan!.marks.single.h, greaterThan(before.h));
     await finish(tester);
   });
 
@@ -636,6 +701,44 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('a change that can’t be saved is kept, and can be retried', (
+    tester,
+  ) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    await db.customStatement(
+      'CREATE TRIGGER full BEFORE UPDATE ON projects '
+      "BEGIN SELECT RAISE(ABORT, 'full'); END",
+    );
+    final editor =
+        ProviderScope.containerOf(tester.element(find.byTooltip('Undo'))).read(
+          editorProvider((await db.select(db.projects).getSingle()).id)
+              .notifier,
+        );
+    editor.apply(editor.state.doc.splitAt(4000000));
+    await tester.pumpAndSettle();
+    expect(find.text('Changes could not be saved. Please retry.'), findsOne);
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save failed. Retry before exporting.'), findsOne);
+    expect((await saved()).clips, hasLength(1));
+
+    await db.customStatement('DROP TRIGGER full');
+    await tester.tap(find.byTooltip('Retry saving changes'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Retry saving changes'), findsNothing);
+    expect((await saved()).clips, hasLength(2));
+    await finish(tester);
+  });
+
+  test('media a project uses is never let go', () async {
+    await seed();
+    expect(await repo.unused(['content://a', 'content://b']), ['content://b']);
+    await db.close();
+  });
+
   testWidgets('unreadable media is named and released', (tester) async {
     host.unreadable = {'content://a'};
     await start(tester);
@@ -687,6 +790,12 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('68%'), findsOneWidget);
+    final slot = find.descendant(
+      of: find.byType(ExportScreen),
+      matching: find.byType(NativeAdSlot, skipOffstage: false),
+      skipOffstage: false,
+    );
+    expect(slot, findsNothing);
     engine.onExport(
       ExportEvent(jobId: id, phase: ExportPhase.failed, message: 'Disk full.'),
     );
@@ -710,6 +819,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Saved to your phone'), findsOneWidget);
+    // An ad may only appear below the buttons, once the file is saved.
+    expect(slot, findsOneWidget);
+    expect(
+      tester.getTopLeft(slot).dy,
+      greaterThan(tester.getBottomLeft(find.text('Share')).dy),
+    );
     await tester.tap(find.text('Back to projects'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Sort projects'), findsOneWidget);
@@ -858,6 +973,98 @@ void main() {
     expect(safeFileName('यात्रा 🎬'), 'यात्रा 🎬');
   });
 
+  Future<void> openSettings(WidgetTester tester) async {
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/settings');
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the ad-free subscription is bought and kept', (tester) async {
+    await start(tester);
+    await openSettings(tester);
+    expect(find.textContaining('₹9.00 a month'), findsOneWidget);
+    await tester.tap(find.text('Subscribe'));
+    await tester.pumpAndSettle();
+    expect(store.bought, 1);
+    // Nothing changes until the payment has gone through.
+    store.events.add(PurchaseOutcome.pending);
+    await tester.pumpAndSettle();
+    expect((await loadSettings(repo)).adFree, false);
+    store.events.add(PurchaseOutcome.owned);
+    await tester.pumpAndSettle();
+    expect((await loadSettings(repo)).adFree, true);
+    expect(find.text('Manage in Google Play'), findsOneWidget);
+    expect(find.text('Subscribe'), findsNothing);
+    expect(find.textContaining('AdMob'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('a failed or cancelled purchase can be retried', (tester) async {
+    await start(tester);
+    await openSettings(tester);
+    for (final outcome in [PurchaseOutcome.cancelled, PurchaseOutcome.failed]) {
+      await tester.tap(find.text('Subscribe'));
+      await tester.pump();
+      store.events.add(outcome);
+      await tester.pumpAndSettle();
+    }
+    expect(store.bought, 2);
+    expect(find.textContaining('couldn’t finish the purchase'), findsOneWidget);
+    expect((await loadSettings(repo)).adFree, false);
+    store.subscribed = true;
+    await tester.tap(find.text('Restore'));
+    await tester.pumpAndSettle();
+    expect((await loadSettings(repo)).adFree, true);
+    await finish(tester);
+  });
+
+  testWidgets('the subscription is hidden while not on sale', (tester) async {
+    store.onSale = null;
+    await start(tester);
+    await openSettings(tester);
+    expect(find.text('Subscribe'), findsNothing);
+    expect(find.text('Privacy'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a subscription lasts offline and ends when it lapses', (
+    tester,
+  ) async {
+    store.subscribed = null;
+    await start(tester, adFree: true);
+    await openSettings(tester);
+    expect(find.text('Manage in Google Play'), findsOneWidget);
+    store.subscribed = false;
+    final app = ProviderScope.containerOf(
+      tester.element(find.byType(FreeEditApp)),
+    );
+    await app.read(adFreeProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Subscribe'), findsOneWidget);
+    await finish(tester);
+  });
+
+  test('subscribers get no ads at all', () {
+    AdsService? ads({required bool adFree}) {
+      final c = ProviderContainer(
+        overrides: [
+          initialSettingsProvider.overrideWithValue(
+            AppSettings(adFree: adFree),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      return c.read(adsProvider);
+    }
+
+    expect(ads(adFree: false), isNotNull);
+    expect(ads(adFree: true), isNull);
+  });
+
+  test('prices name their period', () {
+    expect(priceText('₹9.00', 'P1M'), '₹9.00 a month');
+    expect(priceText('₹9.00', 'P3M'), '₹9.00');
+  });
+
   test('full-screen ads are rare', () {
     final p = InterstitialPolicy();
     final t = DateTime(2027);
@@ -866,5 +1073,8 @@ void main() {
     p.shown(t);
     expect(p.allows(exports: 3, now: t.add(const Duration(minutes: 9))), false);
     expect(p.allows(exports: 3, now: t.add(const Duration(minutes: 10))), true);
+    // The finished screen has its own ad only when no full-screen one is due.
+    expect(AdsService().fullScreenDue(1), false);
+    expect(AdsService().fullScreenDue(2), true);
   });
 }

@@ -130,22 +130,34 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   }
 
   @override
-  Widget build(BuildContext context) => Theme(
-    // Colours are judged against a neutral dark frame, whatever the app theme.
-    data: feTheme(Brightness.dark),
-    child: Builder(builder: _build),
-  );
+  Widget build(BuildContext context) {
+    ref.listen(
+      editorProvider(widget.projectId).select((s) => s.saveError),
+      (_, error) => _saveFailed(error),
+    );
+    return Theme(
+      // Colours are judged against a neutral dark frame, whatever the app theme.
+      data: feTheme(Brightness.dark),
+      child: Builder(builder: _build),
+    );
+  }
+
+  void _saveFailed(String? error) {
+    if (error == null) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          margin: kMessageMargin,
+          persist: false,
+          content: Text(error),
+          action: SnackBarAction(label: 'Retry', onPressed: _editor.retrySave),
+        ),
+      );
+  }
 
   Widget _build(BuildContext context) {
     final state = ref.watch(editorProvider(widget.projectId));
-    ref.listen(editorProvider(widget.projectId), (previous, next) {
-      if (next.saveError != null && previous?.saveError != next.saveError) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(next.saveError!),
-          action: SnackBarAction(label: 'Retry', onPressed: _editor.retrySave),
-        ));
-      }
-    });
     final ready =
         !state.loading && state.error == null && state.missing.isEmpty;
     return PopScope(
@@ -184,11 +196,6 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                 tooltip: 'Retry saving changes',
                 onPressed: _editor.retrySave,
                 icon: const Icon(Icons.sync_problem),
-              )
-            else if (state.saving)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
               ),
             IconButton(
               tooltip: 'Undo',

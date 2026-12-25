@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import '../../app/providers.dart';
 import '../../design/theme.dart';
 
 /// Ad units. The defaults are Google's public test units; real ones are passed
@@ -47,6 +48,8 @@ class AdsService extends ChangeNotifier {
   bool ready = false;
   bool _started = false;
   bool _disposed = false;
+
+  /// Goes up when consent is withdrawn, so an ad still loading is dropped.
   int _generation = 0;
 
   /// Asks for consent where the law requires it, then starts the ads SDK.
@@ -54,15 +57,20 @@ class AdsService extends ChangeNotifier {
     if (_started) return;
     _started = true;
     final done = Completer<void>();
+    void finish() {
+      if (!done.isCompleted) done.complete();
+    }
+
     ConsentInformation.instance.requestConsentInfoUpdate(
       ConsentRequestParameters(),
       () => unawaited(
-        ConsentForm.loadAndShowConsentFormIfRequired((_) { if (!done.isCompleted) done.complete(); }),
+        ConsentForm.loadAndShowConsentFormIfRequired((_) => finish()),
       ),
-      (_) => done.complete(),
+      (_) => finish(),
     );
     try {
-      await done.future.timeout(const Duration(seconds: 30));
+      // No time limit: people may take a while to read the form.
+      await done.future;
       await _enableIfAllowed();
     } catch (e) {
       _started = false;
@@ -98,12 +106,16 @@ class AdsService extends ChangeNotifier {
     await _enableIfAllowed();
   }
 
+  /// Whether leaving a finished export may show a full-screen ad.
+  bool fullScreenDue(int exports) =>
+      _policy.allows(exports: exports, now: DateTime.now());
+
   /// Called when an export finishes, so an ad is ready by the time they leave.
   void prepareInterstitial(int exports) {
     if (!ready ||
         _loading ||
         _interstitial != null ||
-        !_policy.allows(exports: exports, now: DateTime.now())) {
+        !fullScreenDue(exports)) {
       return;
     }
     _loading = true;
@@ -121,7 +133,9 @@ class AdsService extends ChangeNotifier {
             _loading = false;
             _interstitial = ad;
           },
-          onAdFailedToLoad: (_) { if (generation == _generation) _loading = false; },
+          onAdFailedToLoad: (_) {
+            if (generation == _generation) _loading = false;
+          },
         ),
       ).catchError((Object e) {
         if (generation == _generation) _loading = false;
@@ -170,21 +184,26 @@ class AdsService extends ChangeNotifier {
   }
 }
 
-/// Null in tests, where no ad may load.
+/// Null for subscribers, and in tests, where no ad may load.
 final adsProvider = Provider<AdsService?>((ref) {
+  if (ref.watch(settingsProvider.select((s) => s.adFree))) return null;
   final ads = AdsService();
   ref.onDispose(ads.dispose);
   return ads;
 });
 
-/// A labelled native ad for the project feeds. Takes no space until it loads.
-class NativeAdSlot extends StatelessWidget {
+/// A labelled native ad for the project feeds and finished exports. Takes no
+/// space until it loads.
+class NativeAdSlot extends ConsumerWidget {
   const NativeAdSlot({super.key});
 
   // A loaded ad can't change colours, so each theme gets its own.
   @override
-  Widget build(BuildContext context) =>
-      _NativeAd(key: ValueKey(Theme.of(context).brightness));
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ads = ref.watch(adsProvider);
+    if (ads == null) return const SizedBox.shrink();
+    return _NativeAd(key: ValueKey((ads, Theme.of(context).brightness)));
+  }
 }
 
 class _NativeAd extends ConsumerStatefulWidget {
@@ -240,7 +259,9 @@ class _NativeAdState extends ConsumerState<_NativeAd> {
       ),
       listener: NativeAdListener(
         onAdLoaded: (_) {
-          if (mounted && _ads?.ready == true && _ad != null) setState(() => _loaded = true);
+          if (mounted && _ads?.ready == true && _ad != null) {
+            setState(() => _loaded = true);
+          }
         },
         onAdFailedToLoad: (ad, _) {
           ad.dispose();

@@ -16,9 +16,12 @@ final class ExportEngine {
   private var work: Task<Void, Never>?
   private var round = 0
   private var saving = false
+  /// The app was left, so the running export stops and starts again later.
   private var restarting = false
+  private var away = false
   private var publication: Publication?
 
+  /// Settles whether cancelling or saving came first.
   private final class Publication: @unchecked Sendable {
     private let lock = NSLock()
     private var state = 0
@@ -87,7 +90,7 @@ final class ExportEngine {
         if self.restarting {
           self.restarting = false
           self.work = nil
-          if UIApplication.shared.applicationState != .background { self.returned() }
+          if self.away { self.endBackground() } else { self.returned() }
         } else { self.finish(event) }
       }
     }
@@ -121,16 +124,18 @@ final class ExportEngine {
   }
 
   private func left() {
-    guard busy else { return }
+    away = true
+    guard busy, work != nil else { return }
     background = UIApplication.shared.beginBackgroundTask { [weak self] in self?.endBackground() }
     // Copying a finished file is allowed in the background.
-    if saving || work == nil { return }
+    if saving { return }
     guard publication?.cancel() == true else { return }
     restarting = true
     work?.cancel()
   }
 
   private func returned() {
+    away = false
     endBackground()
     guard let request, work == nil else { return }
     send(ExportEvent(jobId: request.jobId, phase: .encoding))
@@ -148,6 +153,10 @@ final class ExportEngine {
     -> ExportEvent
   {
     let root = try Folder.exports.create()
+    // Only the last export is kept. The one before has always stopped by now.
+    for old in (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? [] {
+      try? FileManager.default.removeItem(at: old)
+    }
     let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     var retain = false
@@ -321,20 +330,18 @@ final class ExportEngine {
           if cancelled { finish(); return }
           var told = 0.0
           input.requestMediaDataWhenReady(on: queue) { [self] in
-          while input.isReadyForMoreMediaData, !finished {
-            let more = autoreleasepool { () -> Bool in
-              guard !cancelled, let buffer = output.copyNextSampleBuffer() else { return false }
-              let time = CMSampleBufferGetPresentationTimeStamp(buffer)
-              if CACurrentMediaTime() - told > 0.25 {
-                told = CACurrentMediaTime()
-                progress(time)
+            while input.isReadyForMoreMediaData, !finished {
+              let more = autoreleasepool { () -> Bool in
+                guard !cancelled, let buffer = output.copyNextSampleBuffer() else { return false }
+                let time = CMSampleBufferGetPresentationTimeStamp(buffer)
+                if CACurrentMediaTime() - told > 0.25 {
+                  told = CACurrentMediaTime()
+                  progress(time)
+                }
+                return input.append(buffer)
               }
-              return input.append(buffer)
+              if !more { finish() }
             }
-            if !more {
-              finish()
-            }
-          }
           }
         }
       }

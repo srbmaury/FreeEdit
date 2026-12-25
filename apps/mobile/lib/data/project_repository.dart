@@ -69,7 +69,15 @@ class ProjectRepository {
     );
   }
 
+  /// Adds a number to [name] if another project already has it.
   Future<String> create(String name, EditDoc doc) async {
+    final taken = {
+      for (final p in await _db.select(_db.projects).get()) p.name,
+    };
+    var free = name;
+    for (var n = 2; taken.contains(free); n++) {
+      free = '$name $n';
+    }
     final id = newId();
     final now = DateTime.now();
     await _db
@@ -77,7 +85,7 @@ class ProjectRepository {
         .insert(
           ProjectsCompanion.insert(
             id: id,
-            name: name,
+            name: free,
             createdAt: now,
             updatedAt: now,
             doc: jsonEncode(doc.toJson()),
@@ -131,6 +139,18 @@ class ProjectRepository {
         .difference(uris(rows.where((r) => r.id != id)))
         .toList();
   });
+
+  /// The given media that no project uses. Nothing if an edit is unreadable.
+  Future<List<String>> unused(List<String> uris) async {
+    final rows = await _db.select(_db.projects).get();
+    final docs = [for (final r in rows) _tryDecode(r.doc)];
+    if (docs.contains(null)) return const [];
+    final used = {for (final d in docs) ..._uris(d!)};
+    return [
+      for (final u in uris)
+        if (!used.contains(u)) u,
+    ];
+  }
 
   static Iterable<String> _uris(EditDoc doc) => doc.sources
       .map((s) => s.uri)

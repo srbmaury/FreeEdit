@@ -14,6 +14,7 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
@@ -38,6 +39,8 @@ class ExportEngine(
         val cancelled get() = publication.get() == 1
         fun cancel() = publication.compareAndSet(0, 1)
         fun commitPublication() = publication.compareAndSet(0, 2)
+
+        /** Reported instead of a cancellation when the app stopped the export itself. */
         var abortEvent: ExportEvent? = null
     }
 
@@ -55,8 +58,9 @@ class ExportEngine(
         job = current
         io.execute {
             val error = try {
-                dir.deleteRecursively()
+                dir.deleteRecursively() // Leftovers of an export that was killed.
                 if (!dir.mkdirs() && !dir.isDirectory) throw IOException("mkdir")
+                // The file briefly exists twice while it is copied to the gallery.
                 val bytes = (request.videoBitrate + 192_000) / 8 * request.expectedDurationUs / 1_000_000
                 if (dir.usableSpace < bytes * 2 + 50_000_000) {
                     failure(request.jobId, "storage", "There isn’t enough free storage for this export.")
@@ -82,7 +86,14 @@ class ExportEngine(
         try {
             val transformer = Transformer.Builder(context)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                .apply { if (!request.audioOnly) setVideoMimeType(MimeTypes.VIDEO_H264) }
+                .apply {
+                    if (request.audioOnly) {
+                        // Otherwise 400 KB is kept free at the start, often more than the sound itself.
+                        setMuxerFactory(InAppMp4Muxer.Factory().setAttemptStreamableOutputEnabled(false))
+                    } else {
+                        setVideoMimeType(MimeTypes.VIDEO_H264)
+                    }
+                }
                 .setEncoderFactory(
                     DefaultEncoderFactory.Builder(context)
                         .setRequestedVideoEncoderSettings(
@@ -92,7 +103,7 @@ class ExportEngine(
                 )
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, result: ExportResult) = save(current)
-    
+
                     override fun onError(composition: Composition, result: ExportResult, e: ExportException) {
                         if (job !== current || current.cancelled) return
                         finish(current)
@@ -247,11 +258,13 @@ class ExportEngine(
     /** Stops the running export and reports it as failed. */
     fun abort(code: String, message: String) {
         val current = job ?: return
-        current.cancelled = true
-        val transformer = current.transformer ?: return // Saving stops at the next block.
+        if (!current.cancel()) return
+        val event = failure(current.request.jobId, code, message)
+        current.abortEvent = event
+        val transformer = current.transformer ?: return // Preparation or saving stops soon, and reports it.
         transformer.cancel()
         finish(current)
-        fail(current.request.jobId, code, message)
+        emit(event)
     }
 
     private fun failure(jobId: String, code: String, message: String) =
