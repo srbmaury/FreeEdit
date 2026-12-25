@@ -118,7 +118,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
 
   Future<void> _export() async {
     _editor.pause();
-    await _editor.flush();
+    try {
+      await _editor.flush();
+    } catch (_) {
+      if (mounted) showMessage(context, 'Save failed. Retry before exporting.');
+      return;
+    }
     if (!mounted) return;
     await context.push('/export/${widget.projectId}');
     if (mounted) await _editor.checkMedia();
@@ -133,6 +138,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
 
   Widget _build(BuildContext context) {
     final state = ref.watch(editorProvider(widget.projectId));
+    ref.listen(editorProvider(widget.projectId), (previous, next) {
+      if (next.saveError != null && previous?.saveError != next.saveError) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(next.saveError!),
+          action: SnackBarAction(label: 'Retry', onPressed: _editor.retrySave),
+        ));
+      }
+    });
     final ready =
         !state.loading && state.error == null && state.missing.isEmpty;
     return PopScope(
@@ -166,6 +179,17 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             ),
           ),
           actions: [
+            if (state.saveError != null)
+              IconButton(
+                tooltip: 'Retry saving changes',
+                onPressed: _editor.retrySave,
+                icon: const Icon(Icons.sync_problem),
+              )
+            else if (state.saving)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+              ),
             IconButton(
               tooltip: 'Undo',
               onPressed: ready && state.canUndo && _tool == null
