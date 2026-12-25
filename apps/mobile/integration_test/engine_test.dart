@@ -1,0 +1,217 @@
+// Exercises the real Android engine. Run with tool/device_tests.sh.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:freeedit/domain/project.dart';
+import 'package:freeedit/domain/silence.dart';
+import 'package:freeedit/domain/timeline.dart';
+import 'package:freeedit/services/media/media_api.g.dart';
+import 'package:freeedit/services/media/media_engine.dart';
+import 'package:integration_test/integration_test.dart';
+
+const s = 1000000;
+final _samples = Directory('${Directory.systemTemp.path}/samples');
+String file(String name) => 'file://${_samples.path}/$name';
+
+void main() {
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  // Android's media service can't read files owned by the shell.
+  setUpAll(() {
+    _samples.createSync(recursive: true);
+    for (final f in Directory('/data/local/tmp/freeedit').listSync()) {
+      (f as File).copySync('${_samples.path}/${f.uri.pathSegments.last}');
+    }
+  });
+  final host = MediaHost();
+  final engine = MediaEngine(host);
+  var n = 0;
+  String id() => 'x${n++}';
+
+  Future<EditDoc> open(List<String> names) async {
+    final sources = <MediaSource>[];
+    for (final name in names) {
+      final p = await host.probe(file(name));
+      sources.add(
+        MediaSource(
+          id: id(),
+          uri: file(name),
+          name: name,
+          durationUs: p.durationUs,
+          width: p.width,
+          height: p.height,
+          hasVideo: p.hasVideo,
+          hasAudio: p.hasAudio,
+          sizeBytes: p.sizeBytes,
+        ),
+      );
+    }
+    return const EditDoc().addMedia(sources, id);
+  }
+
+  Future<ExportEvent> export(
+    EditDoc doc, {
+    bool audioOnly = false,
+    int shortSide = 360,
+    int bitrate = 1500000,
+    void Function(ExportEvent)? onEvent,
+  }) async {
+    final job = 'test-${id()}';
+    final done = Completer<ExportEvent>();
+    final sub = engine.exportEvents.where((e) => e.jobId == job).listen((e) {
+      onEvent?.call(e);
+      if (e.phase.index >= ExportPhase.done.index && !done.isCompleted) {
+        done.complete(e);
+      }
+    });
+    await host.startExport(
+      ExportRequest(
+        jobId: job,
+        plan: MediaEngine.plan(doc, shortSide: shortSide),
+        fileName: 'freeedit-$job.${audioOnly ? 'm4a' : 'mp4'}',
+        audioOnly: audioOnly,
+        maxFps: 30,
+        videoBitrate: bitrate,
+        expectedDurationUs: doc.durationUs,
+      ),
+    );
+    final result = await done.future.timeout(const Duration(seconds: 90));
+    await sub.cancel();
+    return result;
+  }
+
+  void expectDone(ExportEvent e, EditDoc doc, {int? width, int? height}) {
+    expect(e.phase, ExportPhase.done, reason: '${e.errorCode}: ${e.message}');
+    expect(e.durationUs, closeTo(doc.durationUs, 150000));
+    if (width != null) expect((e.width, e.height), (width, height));
+  }
+
+  testWidgets('probes rotation, missing sound and broken files', (_) async {
+    final portrait = await host.probe(file('portrait.mp4'));
+    expect((portrait.width, portrait.height), (360, 640));
+    expect((await host.probe(file('silent.mp4'))).hasAudio, false);
+    expect((await host.probe(file('voice.m4a'))).hasVideo, false);
+    await expectLater(
+      host.probe(file('broken.mp4')),
+      throwsA(isA<PlatformException>()),
+    );
+    expect(await host.canRead(file('nope.mp4')), false);
+  });
+
+  testWidgets('finds the quiet section', (_) async {
+    final db = await host.loudness(file('talk.mp4'), kLoudnessWindowUs);
+    final quiet = detectSilence(
+      db,
+      windowUs: kLoudnessWindowUs,
+      startUs: 0,
+      endUs: 8 * s,
+    );
+    expect(quiet, hasLength(1));
+    expect(quiet.single.start, closeTo(3.1 * s, 80000));
+    expect(quiet.single.end, closeTo(4.9 * s, 80000));
+  });
+
+  testWidgets('makes thumbnails', (_) async {
+    final paths = await host.thumbnails(file('talk.mp4'), [0, 4 * s], 96);
+    expect(paths.where((p) => p.isNotEmpty), hasLength(2));
+  });
+
+  testWidgets('exports a trim', (_) async {
+    final doc = (await open(['talk.mp4'])).trim(0, 1 * s, 3500000);
+    expectDone(await export(doc), doc, width: 640, height: 360);
+  });
+
+  testWidgets('exports speed, crop, filter, volume and text', (_) async {
+    var doc = (await open([
+      'talk.mp4',
+    ])).updateClip(0, (c) => c.copyWith(speed: 2, volume: .5, look: Look.warm));
+    doc = doc.copyWith(
+      ratio: CanvasRatio.vertical,
+      fit: FitMode.fill,
+      texts: [
+        TextItem(id: 't', text: 'Hello नमस्ते', startUs: 0, endUs: 2 * s),
+      ],
+    );
+    expectDone(await export(doc), doc, width: 360, height: 640);
+  });
+
+  testWidgets('slow motion keeps its length', (_) async {
+    final doc = (await open(['talk.mp4']))
+        .trim(0, 0, 2 * s)
+        .updateClip(0, (c) => c.copyWith(speed: .5));
+    expectDone(await export(doc), doc);
+  });
+
+  testWidgets('joins landscape, portrait and silent clips', (_) async {
+    final doc = await open(['talk.mp4', 'portrait.mp4', 'silent.mp4']);
+    expectDone(await export(doc), doc, width: 640, height: 360);
+  });
+
+  testWidgets('removes quiet sections', (_) async {
+    final doc = (await open(['talk.mp4']))
+        .removeFromClip(0, [(start: 3100000, end: 4900000)]);
+    final e = await export(doc);
+    expectDone(e, doc);
+    final db = await host.loudness(e.outputUri!, kLoudnessWindowUs);
+    final left = detectSilence(
+      db,
+      windowUs: kLoudnessWindowUs,
+      startUs: 0,
+      endUs: doc.durationUs,
+    );
+    expect(left, isEmpty);
+  });
+
+  testWidgets('saves only the sound', (_) async {
+    final doc = await open(['talk.mp4']);
+    expectDone(await export(doc, audioOnly: true), doc);
+    final voice = await open(['voice.m4a']);
+    expectDone(await export(voice, audioOnly: true), voice);
+  });
+
+  testWidgets('cancels, then exports again', (_) async {
+    final doc = await open(['talk.mp4']);
+    var cancelled = false;
+    final e = await export(
+      doc,
+      onEvent: (e) {
+        if (!cancelled && e.phase == ExportPhase.encoding) {
+          cancelled = true;
+          unawaited(host.cancelExport(e.jobId));
+        }
+      },
+    );
+    expect(e.phase, ExportPhase.cancelled);
+    expectDone(await export(doc), doc);
+  });
+
+  testWidgets('explains a missing file', (_) async {
+    final doc = await open(['talk.mp4']);
+    final lost = doc.copyWith(
+      sources: [doc.sources.single.withUri(file('gone.mp4'))],
+    );
+    final e = await export(lost);
+    expect(e.phase, ExportPhase.failed);
+    expect(e.errorCode, 'missing');
+  });
+
+  testWidgets('previews, seeks and plays to the end', (_) async {
+    final doc = await open(['talk.mp4', 'portrait.mp4']);
+    await host.createPreview();
+    final states = <PreviewState>[];
+    final sub = engine.previewStates.listen(states.add);
+    await host.setPreview(MediaEngine.plan(doc), 0);
+    await host.seek(doc.durationUs - 1500000);
+    await host.play();
+    final until = DateTime.now().add(const Duration(seconds: 20));
+    while (!states.any((p) => p.ended || p.error != null) &&
+        DateTime.now().isBefore(until)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    await sub.cancel();
+    await host.releasePreview();
+    expect(states.map((p) => p.error).nonNulls, isEmpty);
+    expect(states.any((p) => p.ended), true);
+  });
+}
