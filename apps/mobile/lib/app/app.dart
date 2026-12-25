@@ -39,10 +39,23 @@ class _FreeEditAppState extends ConsumerState<FreeEditApp> {
     return MaterialApp.router(
       title: 'FreeEdit',
       debugShowCheckedModeBanner: false,
+      scrollBehavior: const _NoStretch(),
       theme: feTheme(Brightness.light),
       darkTheme: feTheme(Brightness.dark),
       themeMode: settings.theme,
       routerConfig: ref.watch(routerProvider),
     );
   }
+}
+
+/// Android stretches a whole page when it is pulled past its end. That distorts
+/// tiles, video and ads, even on pages with nothing to scroll.
+class _NoStretch extends MaterialScrollBehavior {
+  const _NoStretch();
+  @override
+  Widget buildOverscrollIndicator(
+    BuildContext context,
+    Widget child,
+    ScrollableDetails details,
+  ) => child;
 }

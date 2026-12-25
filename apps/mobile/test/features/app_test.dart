@@ -152,6 +152,22 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('pulling a page down does not distort it', (tester) async {
+    await seed();
+    await start(tester);
+    final title = find.text('Recent projects');
+    final before = tester.getRect(title);
+    final drag = await tester.startGesture(tester.getCenter(title));
+    for (var i = 0; i < 6; i++) {
+      await drag.moveBy(const Offset(0, 40));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    expect(find.byType(StretchingOverscrollIndicator), findsNothing);
+    expect(tester.getRect(title), before);
+    await drag.up();
+    await finish(tester);
+  });
+
   testWidgets('new project opens, splits, undoes and autosaves', (
     tester,
   ) async {
