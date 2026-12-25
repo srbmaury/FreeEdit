@@ -268,6 +268,11 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
   Widget _success(ExportJob job, Project? project) {
     final e = job.event;
     final media = ref.read(mediaProvider).host;
+    final fullScreenAd =
+        ref
+            .read(adsProvider)
+            ?.fullScreenDue(ref.watch(settingsProvider).exports) ??
+        false;
     Future<void> run(Future<void> Function() action) async {
       try {
         await action();
@@ -296,7 +301,8 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
             ),
             const SizedBox(height: 16),
             SizedBox(
-              height: 220,
+              // Leaves room between an ad below and the button at the bottom.
+              height: 160,
               child: job.audioOnly
                   ? const ThumbImage(null, audio: true)
                   : FittedBox(
@@ -345,6 +351,11 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                 ),
               ],
             ),
+            // One ad per export: here, or full screen when they leave.
+            if (!fullScreenAd) ...[
+              const SizedBox(height: 16),
+              const NativeAdSlot(),
+            ],
           ],
         ),
         bottomNavigationBar: BottomAction(

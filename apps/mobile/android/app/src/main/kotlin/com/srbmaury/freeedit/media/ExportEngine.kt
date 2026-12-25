@@ -14,6 +14,7 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.DefaultEncoderFactory
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
+import androidx.media3.transformer.InAppMp4Muxer
 import androidx.media3.transformer.ProgressHolder
 import androidx.media3.transformer.Transformer
 import androidx.media3.transformer.VideoEncoderSettings
@@ -59,7 +60,14 @@ class ExportEngine(
         }
         val transformer = Transformer.Builder(context)
             .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .apply { if (!request.audioOnly) setVideoMimeType(MimeTypes.VIDEO_H264) }
+            .apply {
+                if (request.audioOnly) {
+                    // Otherwise 400 KB is kept free at the start, often more than the sound itself.
+                    setMuxerFactory(InAppMp4Muxer.Factory().setAttemptStreamableOutputEnabled(false))
+                } else {
+                    setVideoMimeType(MimeTypes.VIDEO_H264)
+                }
+            }
             .setEncoderFactory(
                 DefaultEncoderFactory.Builder(context)
                     .setRequestedVideoEncoderSettings(

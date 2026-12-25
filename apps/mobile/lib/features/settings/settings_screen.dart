@@ -85,7 +85,7 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: 4),
           Text(
             'Editing happens on your phone and your media is never uploaded. '
-            'Ads on the Home and Projects screens and after some exports come '
+            'Ads on the Home and Projects screens and after an export come '
             'from Google AdMob, which receives device and ad information, but '
             'none of your media, file names or captions.',
             style: context.text.bodyMedium?.copyWith(color: context.fe.muted),

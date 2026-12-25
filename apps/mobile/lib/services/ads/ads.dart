@@ -79,12 +79,16 @@ class AdsService extends ChangeNotifier {
     await _enableIfAllowed();
   }
 
+  /// Whether leaving a finished export may show a full-screen ad.
+  bool fullScreenDue(int exports) =>
+      _policy.allows(exports: exports, now: DateTime.now());
+
   /// Called when an export finishes, so an ad is ready by the time they leave.
   void prepareInterstitial(int exports) {
     if (!ready ||
         _loading ||
         _interstitial != null ||
-        !_policy.allows(exports: exports, now: DateTime.now())) {
+        !fullScreenDue(exports)) {
       return;
     }
     _loading = true;
@@ -125,7 +129,8 @@ final adsProvider = Provider<AdsService?>((ref) {
   return ads;
 });
 
-/// A labelled native ad for the project feeds. Takes no space until it loads.
+/// A labelled native ad for the project feeds and finished exports. Takes no
+/// space until it loads.
 class NativeAdSlot extends StatelessWidget {
   const NativeAdSlot({super.key});
 
