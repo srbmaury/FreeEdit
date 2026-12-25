@@ -10,6 +10,9 @@
 - A crossfade is previewed with a second video decoder. On a phone that can't spare one, the preview shows a cut; exports still blend.
 - Narration depends on the phone's text-to-speech app, so voices and their quality differ between phones. Only voices that work offline are listed.
 - Narration does not lower the original sound; use Volume for that.
+- Hidden areas and shapes stay in one place; they do not follow something that moves. Clips added later are not covered by an area set for the whole video.
+- Blurred or pixelated text can sometimes be worked out. Black is the safe choice, and the app says so.
+- Annotations have no icons, callouts, pictures, drawings or animation yet.
 - Overlapping texts also overlap on the timeline.
 - The photo picker hides real file names, so such projects are named by date.
 - iOS has not been built.
@@ -17,5 +20,4 @@
 ## Next
 
 1. Try real phones: a low-end one, a Samsung and a Pixel, with HDR, variable-frame-rate and long recordings.
-2. Privacy masks and annotations.
-3. iOS.
+2. iOS.

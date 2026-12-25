@@ -93,6 +93,21 @@ class MediaEngine implements MediaEvents {
             lookIntensity: c.lookIntensity,
           ),
       ],
+      marks: [
+        for (final m in doc.marks)
+          PlanMark(
+            kind: m.kind.name,
+            x: m.x,
+            y: m.y,
+            w: m.w,
+            h: m.h,
+            color: m.color,
+            left: m.left,
+            down: m.down,
+            startUs: m.startUs,
+            endUs: m.endUs,
+          ),
+      ],
       narrations: [
         for (final n in doc.narrations)
           // The project ends with its clips, even in the middle of a sentence.

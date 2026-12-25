@@ -303,6 +303,111 @@ class TextItem {
   }
 }
 
+/// Most areas that can be hidden in one project. The engine has the same limit.
+const int kMaxHidden = 16;
+
+enum MarkKind {
+  blur('Blur', hides: true),
+  pixels('Pixels', hides: true),
+  black('Black', hides: true),
+  arrow('Arrow'),
+  box('Box'),
+  circle('Circle'),
+  highlight('Highlight'),
+  spotlight('Spotlight');
+
+  const MarkKind(this.label, {this.hides = false});
+  final String label;
+
+  /// Whether it covers private details rather than pointing something out.
+  final bool hides;
+}
+
+/// An area to hide or a shape on the picture. [x] and [y] are its centre, and
+/// everything is a fraction of the canvas. It can lie outside the canvas after
+/// the canvas changes, because it stays on the footage it was put on.
+class Mark {
+  const Mark({
+    required this.id,
+    required this.kind,
+    required this.startUs,
+    required this.endUs,
+    this.x = .5,
+    this.y = .5,
+    this.w = .4,
+    this.h = .2,
+    this.color = 0xFFF87171,
+    this.left = false,
+    this.down = false,
+  });
+
+  final String id;
+  final MarkKind kind;
+  final int startUs, endUs;
+  final double x, y, w, h;
+  final int color;
+
+  /// Where an arrow points. It points right and up otherwise.
+  final bool left, down;
+
+  Mark copyWith({
+    MarkKind? kind,
+    int? startUs,
+    int? endUs,
+    double? x,
+    double? y,
+    double? w,
+    double? h,
+    int? color,
+    bool? left,
+    bool? down,
+  }) => Mark(
+    id: id,
+    kind: kind ?? this.kind,
+    startUs: startUs ?? this.startUs,
+    endUs: endUs ?? this.endUs,
+    x: x ?? this.x,
+    y: y ?? this.y,
+    w: w ?? this.w,
+    h: h ?? this.h,
+    color: color ?? this.color,
+    left: left ?? this.left,
+    down: down ?? this.down,
+  );
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'kind': kind.name,
+    'startUs': startUs,
+    'endUs': endUs,
+    'x': x,
+    'y': y,
+    'w': w,
+    'h': h,
+    'color': color,
+    'left': left,
+    'down': down,
+  };
+
+  factory Mark.fromJson(Map<String, Object?> j) {
+    final mark = Mark(
+      id: _str(j['id'], 'mark id'),
+      kind: _enum(MarkKind.values, j['kind']),
+      startUs: _int(j['startUs'], 'mark start'),
+      endUs: _int(j['endUs'], 'mark end', min: 1),
+      x: _num(j['x'], 'mark x', -1000, 1000),
+      y: _num(j['y'], 'mark y', -1000, 1000),
+      w: _num(j['w'], 'mark width', 0, 1000),
+      h: _num(j['h'], 'mark height', 0, 1000),
+      color: _int(j['color'], 'mark color'),
+      left: j['left'] == true,
+      down: j['down'] == true,
+    );
+    if (mark.endUs <= mark.startUs) throw const FormatException('Empty mark');
+    return mark;
+  }
+}
+
 /// Speech made from [text], stored in the app's own folder.
 class Narration {
   const Narration({
@@ -368,6 +473,7 @@ class EditDoc {
     this.clips = const [],
     this.texts = const [],
     this.narrations = const [],
+    this.marks = const [],
     this.ratio = CanvasRatio.original,
     this.fit = FitMode.fit,
   });
@@ -376,6 +482,7 @@ class EditDoc {
   final List<Clip> clips;
   final List<TextItem> texts;
   final List<Narration> narrations;
+  final List<Mark> marks;
   final CanvasRatio ratio;
   final FitMode fit;
 
@@ -445,6 +552,7 @@ class EditDoc {
     List<Clip>? clips,
     List<TextItem>? texts,
     List<Narration>? narrations,
+    List<Mark>? marks,
     CanvasRatio? ratio,
     FitMode? fit,
   }) => EditDoc(
@@ -452,6 +560,7 @@ class EditDoc {
     clips: clips ?? this.clips,
     texts: texts ?? this.texts,
     narrations: narrations ?? this.narrations,
+    marks: marks ?? this.marks,
     ratio: ratio ?? this.ratio,
     fit: fit ?? this.fit,
   );
@@ -462,6 +571,7 @@ class EditDoc {
     'clips': [for (final c in clips) c.toJson()],
     'texts': [for (final t in texts) t.toJson()],
     'narrations': [for (final n in narrations) n.toJson()],
+    'marks': [for (final m in marks) m.toJson()],
     'ratio': ratio.name,
     'fit': fit.name,
   };
@@ -481,6 +591,7 @@ class EditDoc {
       clips: fitFades(list('clips', Clip.fromJson)),
       texts: list('texts', TextItem.fromJson),
       narrations: list('narrations', Narration.fromJson),
+      marks: list('marks', Mark.fromJson),
       ratio: _enum(CanvasRatio.values, j['ratio']),
       fit: _enum(FitMode.values, j['fit']),
     );

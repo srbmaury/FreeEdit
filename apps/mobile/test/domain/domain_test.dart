@@ -116,6 +116,83 @@ void main() {
     expect((back.startUs, back.endUs), (11 * s, 13 * s));
   });
 
+  Mark hidden(int from, int to) => Mark(
+    id: 'm',
+    kind: MarkKind.black,
+    startUs: from,
+    endUs: to,
+    x: .25,
+    y: .25,
+    w: .1,
+    h: .1,
+  );
+  (int, int) time(EditDoc d) => (d.marks.single.startUs, d.marks.single.endUs);
+
+  test('a hidden area stays on its footage when clips change', () {
+    final doc = two().copyWith(marks: [hidden(0, 10 * s)]);
+    final short = doc.trim(0, 2 * s, 6 * s);
+    expect(time(short), (0, 4 * s));
+    // Showing more of the clip again hides that part too.
+    expect(time(short.trim(0, 0, 10 * s)), (0, 10 * s));
+    expect(time(doc.moveClip(1, 0)), (6 * s, 16 * s));
+    expect(time(doc.updateClip(0, (c) => c.copyWith(speed: 2))), (0, 5 * s));
+    expect(doc.deleteClip(0).marks, isEmpty);
+    // Something hidden for part of a clip is not hidden for longer.
+    final part = two().copyWith(marks: [hidden(2 * s, 4 * s)]);
+    expect(time(part.trim(0, 3 * s, 10 * s)), (0, s));
+    expect(time(part.trim(0, 3 * s, 10 * s).trim(0, 0, 10 * s)).$2, 4 * s);
+  });
+
+  test('a hidden area covers its clip until the end of a crossfade', () {
+    final doc = two().copyWith(marks: [hidden(0, 10 * s)]);
+    final faded = doc.updateClip(1, (c) => c.copyWith(fadeUs: 2 * s));
+    expect(time(faded), (0, 10 * s));
+    // Later edits must not uncover the part inside the crossfade.
+    final (start, end) = time(faded.trim(1, 3 * s, 6 * s));
+    expect((start, end >= 10 * s), (0, true));
+    expect(time(faded.deleteClip(1)), (0, 10 * s));
+    final cut = faded.updateClip(1, (c) => c.copyWith(fadeUs: 0));
+    expect(time(cut).$2, greaterThanOrEqualTo(10 * s));
+  });
+
+  test('marks stay on the footage when the canvas changes', () {
+    // The same spot of a wide video on a square canvas, with bars and cropped.
+    final doc = two().copyWith(marks: [hidden(0, 10 * s)]);
+    final bars = doc.withCanvas(ratio: CanvasRatio.square).marks.single;
+    expect(bars.x, closeTo(.25, 1e-9));
+    expect(bars.y, closeTo(.5 - .25 * 9 / 16, 1e-9));
+    expect(bars.w, closeTo(.1, 1e-9));
+    expect(bars.h, closeTo(.1 * 9 / 16, 1e-9));
+    final fill = doc.withCanvas(ratio: CanvasRatio.square, fit: FitMode.fill);
+    expect(fill.marks.single.x, closeTo(.5 - .25 * 16 / 9, 1e-9));
+    expect(fill.marks.single.y, closeTo(.25, 1e-9));
+    final back = fill
+        .withCanvas(ratio: CanvasRatio.original, fit: FitMode.fit)
+        .marks
+        .single;
+    expect((back.x - .25).abs() + (back.w - .1).abs(), lessThan(1e-9));
+    final read = EditDoc.fromJson(
+      (jsonDecode(jsonEncode(fill.toJson())) as Map).cast(),
+    );
+    expect(read.marks.single.toJson(), fill.marks.single.toJson());
+  });
+
+  test('marks move when the first clip decides the canvas', () {
+    var n = 0;
+    final doc = const EditDoc()
+        .addMedia([
+          src('wide', 5),
+          src('tall', 5, w: 1080, h: 1920),
+        ], () => 'c${n++}')
+        .copyWith(marks: [hidden(5 * s, 10 * s)]);
+    final moved = doc.moveClip(1, 0);
+    expect(moved.canvas, (width: 1080, height: 1920));
+    // On the wide canvas the tall clip was 31.6% wide, in the middle.
+    final w = 1080 / 1920 * 1080 / 1920;
+    expect(moved.marks.single.x, closeTo((.25 - (1 - w) / 2) / w, 1e-3));
+    expect(time(moved), (0, 5 * s));
+  });
+
   test('narration follows its footage and ends with the project', () {
     const n = Narration(
       id: 'n',

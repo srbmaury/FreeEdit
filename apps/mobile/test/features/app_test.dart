@@ -10,6 +10,7 @@ import 'package:freeedit/app/providers.dart';
 import 'package:freeedit/data/database.dart';
 import 'package:freeedit/data/project_repository.dart';
 import 'package:freeedit/domain/project.dart';
+import 'package:freeedit/features/editor/panels/marks_panel.dart';
 import 'package:freeedit/domain/timeline.dart';
 import 'package:freeedit/features/export/export_controller.dart';
 import 'package:freeedit/features/projects/new_project.dart';
@@ -327,6 +328,80 @@ void main() {
     await tester.tap(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
     expect((await saved()).narrations, hasLength(1));
+    await finish(tester);
+  });
+
+  Future<void> openTool(WidgetTester tester, String tool) async {
+    final id = await seed();
+    await start(tester);
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/editor/$id?tool=$tool');
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('an area is hidden, moved, resized and undone', (tester) async {
+    await openTool(tester, 'hide');
+    var mark = host.plan!.marks.single;
+    expect((mark.kind, mark.startUs, mark.endUs), ('blur', 0, 10000000));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Black'));
+    await tester.pumpAndSettle();
+
+    final picture = tester.getRect(find.byType(MarkOutline));
+    await tester.dragFrom(picture.center, const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    mark = host.plan!.marks.single;
+    expect(mark.kind, 'black');
+    expect(mark.x, lessThan(.45));
+    expect(mark.w, .4);
+    final corner = Offset(
+      picture.left + (mark.x + mark.w / 2) * picture.width,
+      picture.top + (mark.y + mark.h / 2) * picture.height,
+    );
+    await tester.dragFrom(corner, const Offset(40, 30));
+    await tester.pumpAndSettle();
+    final bigger = host.plan!.marks.single;
+    expect(bigger.w, greaterThan(.42));
+    expect(bigger.h, greaterThan(.22));
+    // The top left corner did not move.
+    expect(bigger.x - bigger.w / 2, closeTo(mark.x - mark.w / 2, 1e-9));
+    expect(bigger.y - bigger.h / 2, closeTo(mark.y - mark.h / 2, 1e-9));
+
+    await tester.ensureVisible(find.text('Add another area'));
+    await tester.tap(find.text('Add another area'));
+    await tester.pumpAndSettle();
+    expect((await saved()).marks, isEmpty);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).marks.map((m) => m.kind), [
+      MarkKind.black,
+      MarkKind.blur,
+    ]);
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect((await saved()).marks, isEmpty);
+    await finish(tester);
+  });
+
+  testWidgets('an arrow is added, then opened from the timeline', (
+    tester,
+  ) async {
+    await openTool(tester, 'annotate');
+    expect(host.plan!.marks.single.kind, 'arrow');
+    await tester.ensureVisible(find.text('↙'));
+    await tester.tap(find.text('↙'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    final m = (await saved()).marks.single;
+    expect((m.left, m.down, m.endUs), (true, true, 3000000));
+    await tester.tap(find.text('Arrow'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete shape'));
+    await tester.tap(find.text('Delete shape'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).marks, isEmpty);
     await finish(tester);
   });
 

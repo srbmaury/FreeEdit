@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'project.dart';
 
 typedef Range = ({int start, int end});
@@ -57,25 +59,96 @@ extension Timeline on EditDoc {
           if (_follow(n.startUs, n.endUs, result) case (final start, _))
             n.copyWith(startUs: start),
       ],
+      marks: [
+        for (final m in marks)
+          if (_follow(m.startUs, m.endUs, result, hides: m.kind.hides) case (
+            final start,
+            final end,
+          ))
+            _onFootage(m, result).copyWith(startUs: start, endUs: end),
+      ],
+    );
+  }
+
+  /// Changes the shape of the picture. Marks stay on the footage under them.
+  EditDoc withCanvas({CanvasRatio? ratio, FitMode? fit}) {
+    final next = copyWith(ratio: ratio, fit: fit);
+    return next.copyWith(marks: [for (final m in marks) _onFootage(m, next)]);
+  }
+
+  /// Where a clip's picture lies on the canvas, in fractions of the canvas.
+  ({double x, double y, double w, double h})? _picture(Clip clip) {
+    final c = canvas, s = source(clip);
+    if (c.width == 0 || c.height == 0 || s.width == 0 || s.height == 0) {
+      return null;
+    }
+    final across = c.width / s.width, along = c.height / s.height;
+    final k = (fit == FitMode.fit) == (across < along) ? across : along;
+    final w = s.width * k / c.width, h = s.height * k / c.height;
+    return (x: (1 - w) / 2, y: (1 - h) / 2, w: w, h: h);
+  }
+
+  /// Moves [mark] with the footage under it when the canvas changes. A mark over
+  /// clips that move differently grows to cover all of them.
+  Mark _onFootage(Mark mark, EditDoc next) {
+    if (next.fit == fit && next.canvas == canvas) return mark;
+    double? left, top, right, bottom;
+    for (var i = 0; i < clips.length; i++) {
+      final start = clipStartUs(i);
+      if (mark.startUs >= start + clips[i].durationUs || mark.endUs <= start) {
+        continue;
+      }
+      final a = _picture(clips[i]), b = next._picture(clips[i]);
+      if (a == null || b == null) continue;
+      final l = b.x + (mark.x - mark.w / 2 - a.x) / a.w * b.w;
+      final t = b.y + (mark.y - mark.h / 2 - a.y) / a.h * b.h;
+      final r = l + mark.w / a.w * b.w, d = t + mark.h / a.h * b.h;
+      left = left == null ? l : math.min(left, l);
+      top = top == null ? t : math.min(top, t);
+      right = right == null ? r : math.max(right, r);
+      bottom = bottom == null ? d : math.max(bottom, d);
+      if (!mark.kind.hides) break;
+    }
+    if (left == null || top == null || right == null || bottom == null) {
+      return mark;
+    }
+    return mark.copyWith(
+      x: (left + right) / 2,
+      y: (top + bottom) / 2,
+      w: right - left,
+      h: bottom - top,
     );
   }
 
   /// Where the footage shown between two times ends up in [next].
-  (int, int)? _follow(int startUs, int endUs, EditDoc next) {
+  ///
+  /// With [hides], both clips of a crossfade count, and an area hidden up to the
+  /// edge of a clip stays hidden when more of that clip is shown.
+  (int, int)? _follow(
+    int startUs,
+    int endUs,
+    EditDoc next, {
+    bool hides = false,
+  }) {
     int? start, end;
     var oldStart = 0;
     for (var i = 0; i < clips.length; i++) {
       final clip = clips[i];
       // Text in a crossfade belongs to the clip that is appearing.
-      final oldEnd =
+      final nextStart =
           oldStart +
           clip.durationUs -
           (i + 1 < clips.length ? clips[i + 1].fadeUs : 0);
+      final oldEnd = hides ? oldStart + clip.durationUs : nextStart;
       final from = startUs > oldStart ? startUs : oldStart;
       final to = endUs < oldEnd ? endUs : oldEnd;
       if (from < to) {
-        final srcFrom = clip.inUs + ((from - oldStart) * clip.speed).round();
-        final srcTo = clip.inUs + ((to - oldStart) * clip.speed).round();
+        final srcFrom = hides && from == oldStart
+            ? 0
+            : clip.inUs + ((from - oldStart) * clip.speed).round();
+        final srcTo = hides && to == oldEnd
+            ? source(clip).durationUs
+            : clip.inUs + ((to - oldStart) * clip.speed).round();
         var newStart = 0;
         for (final other in next.clips) {
           newStart -= other.fadeUs;
@@ -92,7 +165,7 @@ extension Timeline on EditDoc {
           newStart += other.durationUs;
         }
       }
-      oldStart = oldEnd;
+      oldStart = nextStart;
     }
     if (start == null || end == null || end <= start) return null;
     return (start, end);

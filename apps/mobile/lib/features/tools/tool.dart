@@ -15,6 +15,13 @@ enum Tool {
     Icons.subtitles_outlined,
     'Video',
   ),
+  hide('Hide', 'Blur or cover private details', Icons.blur_on, 'Video'),
+  annotate(
+    'Annotate',
+    'Arrows, boxes and spotlights',
+    Icons.near_me_outlined,
+    'Video',
+  ),
   filters('Filters', 'Warm, cool or mono', Icons.tune, 'Video'),
   compress('Compress', 'Make a smaller file', Icons.compress, 'Video'),
   noise(
