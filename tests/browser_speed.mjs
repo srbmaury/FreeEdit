@@ -16,6 +16,8 @@ try {
  assert.equal(Number(await page.locator('#speedStart').inputValue()),.5);
  await page.evaluate(()=>{rangeSelection.range={start:1,end:3};displayRangeSelection();});
  await page.locator('[data-action="speed"]').click();
+ // The button focuses this field a frame later. Typing sooner can land in it.
+ await page.waitForFunction(()=>document.activeElement===$('speedRate'));
  assert.equal(await page.locator('#speedStart').inputValue(),'1.000');
  assert.equal(await page.locator('#speedEnd').inputValue(),'3.000');
  await page.evaluate(()=>clearRangeSelection());
