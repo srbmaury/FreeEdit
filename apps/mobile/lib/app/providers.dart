@@ -51,6 +51,7 @@ class AppSettings {
     this.exportShortSide = 1080,
     this.onboarded = false,
     this.exports = 0,
+    this.adFree = false,
   });
 
   final ThemeMode theme;
@@ -58,16 +59,21 @@ class AppSettings {
   final bool onboarded;
   final int exports;
 
+  /// Whether the ad-free subscription was active when last checked.
+  final bool adFree;
+
   AppSettings copyWith({
     ThemeMode? theme,
     int? exportShortSide,
     bool? onboarded,
     int? exports,
+    bool? adFree,
   }) => AppSettings(
     theme: theme ?? this.theme,
     exportShortSide: exportShortSide ?? this.exportShortSide,
     onboarded: onboarded ?? this.onboarded,
     exports: exports ?? this.exports,
+    adFree: adFree ?? this.adFree,
   );
 }
 
@@ -83,6 +89,7 @@ Future<AppSettings> loadSettings(ProjectRepository repo) async {
     exportShortSide: int.tryParse(s['exportShortSide'] ?? '') ?? 1080,
     onboarded: s['onboarded'] == 'true',
     exports: int.tryParse(s['exports'] ?? '') ?? 0,
+    adFree: s['adFree'] == 'true',
   );
 }
 
@@ -97,6 +104,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await repo.setSetting('exportShortSide', '${next.exportShortSide}');
     await repo.setSetting('onboarded', '${next.onboarded}');
     await repo.setSetting('exports', '${next.exports}');
+    await repo.setSetting('adFree', '${next.adFree}');
   }
 }
 

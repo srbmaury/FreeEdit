@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:drift/native.dart';
@@ -18,6 +19,7 @@ import 'package:freeedit/features/narration/voices.dart';
 import 'package:freeedit/features/projects/new_project.dart';
 import 'package:freeedit/features/tools/tool.dart';
 import 'package:freeedit/services/ads/ads.dart';
+import 'package:freeedit/services/store/ad_free.dart';
 import 'package:go_router/go_router.dart';
 import 'package:freeedit/services/media/media_api.g.dart';
 import 'package:freeedit/services/media/media_engine.dart';
@@ -118,20 +120,41 @@ class FakeHost extends MediaHost {
   Future<void> releaseUris(List<String> uris) async => released.addAll(uris);
 }
 
+class FakeStore implements AdFreeStore {
+  String? onSale = '₹9.00 a month';
+  bool? subscribed = false;
+  int bought = 0;
+  final events = StreamController<PurchaseOutcome>.broadcast();
+  @override
+  Stream<PurchaseOutcome> get outcomes => events.stream;
+  @override
+  Future<String?> price() async => onSale;
+  @override
+  Future<bool> owned() async => subscribed ?? (throw StateError('offline'));
+  @override
+  Future<void> buy() async => bought++;
+}
+
 void main() {
   late FakeHost host;
   late MediaEngine engine;
   late AppDatabase db;
   late ProjectRepository repo;
+  late FakeStore store;
 
   setUp(() {
     host = FakeHost();
     engine = MediaEngine(host, listen: false);
     db = AppDatabase(NativeDatabase.memory());
     repo = ProjectRepository(db);
+    store = FakeStore();
   });
 
-  Future<void> start(WidgetTester tester, {bool onboarded = true}) async {
+  Future<void> start(
+    WidgetTester tester, {
+    bool onboarded = true,
+    bool adFree = false,
+  }) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.625;
     addTearDown(tester.view.reset);
@@ -141,8 +164,9 @@ void main() {
           databaseProvider.overrideWithValue(db),
           mediaProvider.overrideWithValue(engine),
           adsProvider.overrideWithValue(null),
+          adFreeStoreProvider.overrideWithValue(store),
           initialSettingsProvider.overrideWithValue(
-            AppSettings(onboarded: onboarded),
+            AppSettings(onboarded: onboarded, adFree: adFree),
           ),
         ],
         child: const FreeEditApp(),
@@ -908,6 +932,98 @@ void main() {
     expect(safeFileName('a/b: "c"?'), 'a b c');
     expect(safeFileName('...'), 'FreeEdit');
     expect(safeFileName('यात्रा 🎬'), 'यात्रा 🎬');
+  });
+
+  Future<void> openSettings(WidgetTester tester) async {
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/settings');
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the ad-free subscription is bought and kept', (tester) async {
+    await start(tester);
+    await openSettings(tester);
+    expect(find.textContaining('₹9.00 a month'), findsOneWidget);
+    await tester.tap(find.text('Subscribe'));
+    await tester.pumpAndSettle();
+    expect(store.bought, 1);
+    // Nothing changes until the payment has gone through.
+    store.events.add(PurchaseOutcome.pending);
+    await tester.pumpAndSettle();
+    expect((await loadSettings(repo)).adFree, false);
+    store.events.add(PurchaseOutcome.owned);
+    await tester.pumpAndSettle();
+    expect((await loadSettings(repo)).adFree, true);
+    expect(find.text('Manage in Google Play'), findsOneWidget);
+    expect(find.text('Subscribe'), findsNothing);
+    expect(find.textContaining('AdMob'), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('a failed or cancelled purchase can be retried', (tester) async {
+    await start(tester);
+    await openSettings(tester);
+    for (final outcome in [PurchaseOutcome.cancelled, PurchaseOutcome.failed]) {
+      await tester.tap(find.text('Subscribe'));
+      await tester.pump();
+      store.events.add(outcome);
+      await tester.pumpAndSettle();
+    }
+    expect(store.bought, 2);
+    expect(find.textContaining('couldn’t finish the purchase'), findsOneWidget);
+    expect((await loadSettings(repo)).adFree, false);
+    store.subscribed = true;
+    await tester.tap(find.text('Restore'));
+    await tester.pumpAndSettle();
+    expect((await loadSettings(repo)).adFree, true);
+    await finish(tester);
+  });
+
+  testWidgets('the subscription is hidden while not on sale', (tester) async {
+    store.onSale = null;
+    await start(tester);
+    await openSettings(tester);
+    expect(find.text('Subscribe'), findsNothing);
+    expect(find.text('Privacy'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a subscription lasts offline and ends when it lapses', (
+    tester,
+  ) async {
+    store.subscribed = null;
+    await start(tester, adFree: true);
+    await openSettings(tester);
+    expect(find.text('Manage in Google Play'), findsOneWidget);
+    store.subscribed = false;
+    final app = ProviderScope.containerOf(
+      tester.element(find.byType(FreeEditApp)),
+    );
+    await app.read(adFreeProvider.notifier).refresh();
+    await tester.pumpAndSettle();
+    expect(find.text('Subscribe'), findsOneWidget);
+    await finish(tester);
+  });
+
+  test('subscribers get no ads at all', () {
+    AdsService? ads({required bool adFree}) {
+      final c = ProviderContainer(
+        overrides: [
+          initialSettingsProvider.overrideWithValue(
+            AppSettings(adFree: adFree),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      return c.read(adsProvider);
+    }
+
+    expect(ads(adFree: false), isNotNull);
+    expect(ads(adFree: true), isNull);
+  });
+
+  test('prices name their period', () {
+    expect(priceText('₹9.00', 'P1M'), '₹9.00 a month');
+    expect(priceText('₹9.00', 'P3M'), '₹9.00');
   });
 
   test('full-screen ads are rare', () {
