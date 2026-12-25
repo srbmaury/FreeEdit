@@ -23,12 +23,16 @@ class NarrationPanel extends ConsumerStatefulWidget {
     this.projectId, {
     super.key,
     required this.item,
+    this.text,
     required this.onClose,
   });
   final String projectId;
 
   /// Null adds new narration at the playhead.
   final Narration? item;
+
+  /// What new narration says to begin with.
+  final String? text;
   final VoidCallback onClose;
 
   @override
@@ -41,7 +45,9 @@ class _NarrationPanelState extends ConsumerState<NarrationPanel> {
     editorProvider(widget.projectId).notifier,
   );
   late final EditDoc _doc = ref.read(editorProvider(widget.projectId)).doc;
-  late final _text = TextEditingController(text: widget.item?.text);
+  late final _text = TextEditingController(
+    text: widget.item?.text ?? widget.text,
+  );
 
   /// What Apply saves. Null until speech was made.
   late Narration? _made = widget.item;
@@ -243,7 +249,7 @@ class _NarrationPanelState extends ConsumerState<NarrationPanel> {
           key: const ValueKey('text'),
           controller: _text,
           readOnly: _busy,
-          autofocus: widget.item == null,
+          autofocus: widget.item == null && widget.text == null,
           minLines: 2,
           maxLines: 5,
           maxLength: kMaxNarrationLength,

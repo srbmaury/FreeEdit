@@ -11,6 +11,7 @@ import '../../domain/format.dart';
 import '../../domain/project.dart';
 import '../../domain/timeline.dart';
 import '../../services/media/media_engine.dart';
+import '../tools/tool.dart';
 import 'editor_controller.dart';
 
 const _ruler = 24.0, _video = 56.0, _audio = 48.0, _text = 36.0, _gap = 4.0;
@@ -24,13 +25,19 @@ class TimelineView extends ConsumerStatefulWidget {
     required this.onJoin,
     required this.onNarration,
     required this.onMark,
-    this.compact = false,
+    this.tool,
   });
 
   final String projectId;
 
-  /// Leaves out the controls while a tool needs the room.
-  final bool compact;
+  /// The open tool. The timeline then shows only the clips and that tool's own
+  /// row, so that the tool's controls have room.
+  final Tool? tool;
+
+  bool _shows(Set<Tool> tools) => tool == null || tools.contains(tool);
+  bool get _texts => _shows(const {Tool.text, Tool.subtitles});
+  bool get _narrations => _shows(const {Tool.narration});
+  bool _marks(bool hides) => _shows({hides ? Tool.hide : Tool.annotate});
   final ValueChanged<TextItem?> onText;
 
   /// Called with the clip after the join that was tapped.
@@ -107,11 +114,16 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         (doc.hasVideo ? _video + _gap : 0) +
         _audio +
         _gap +
-        _text +
-        _gap +
-        (doc.narrations.isEmpty ? 0 : _text + _gap) +
-        (doc.marks.where((m) => m.kind.hides).isEmpty ? 0 : _text + _gap) +
-        (doc.marks.where((m) => !m.kind.hides).isEmpty ? 0 : _text + _gap);
+        (widget._texts ? _text + _gap : 0) +
+        (widget._narrations && doc.narrations.isNotEmpty ? _text + _gap : 0) +
+        [true, false]
+                .where(
+                  (hides) =>
+                      widget._marks(hides) &&
+                      doc.marks.any((m) => m.kind.hides == hides),
+                )
+                .length *
+            (_text + _gap);
     return ColoredBox(
       color: context.fe.surface,
       child: Column(
@@ -168,7 +180,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
               },
             ),
           ),
-          if (!widget.compact)
+          if (widget.tool == null)
             Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
@@ -330,7 +342,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       );
     }
     children.addAll(joins);
-    for (final t in doc.texts) {
+    for (final t in widget._texts ? doc.texts : const <TextItem>[]) {
       final left = _x(t.startUs), width = _x(t.endUs - t.startUs);
       if (left > to || left + width < from) continue;
       children.add(
@@ -359,7 +371,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         ),
       );
     }
-    var top = textTop + _text + _gap;
+    var top = textTop + (widget._texts ? _text + _gap : 0);
     void row<T>(
       Iterable<T> items,
       String label,
@@ -409,14 +421,14 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
     }
 
     row(
-      doc.narrations,
+      widget._narrations ? doc.narrations : const <Narration>[],
       'Narration',
       (n) =>
           (start: n.startUs, end: n.endUs, text: n.text.replaceAll('\n', ' ')),
       widget.onNarration,
       FeColors.audioTrack,
     );
-    for (final hides in [true, false]) {
+    for (final hides in [true, false].where(widget._marks)) {
       row(
         doc.marks.where((m) => m.kind.hides == hides),
         hides ? 'Hidden area' : 'Annotation',
