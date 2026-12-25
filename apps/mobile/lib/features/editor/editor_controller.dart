@@ -15,6 +15,8 @@ class EditorState {
   const EditorState({
     this.loading = true,
     this.error,
+    this.saveError,
+    this.saving = false,
     this.name = '',
     this.doc = const EditDoc(),
     this.draft,
@@ -27,6 +29,8 @@ class EditorState {
 
   final bool loading;
   final String? error;
+  final String? saveError;
+  final bool saving;
   final String name;
 
   /// The saved edit, and the unsaved change an open tool is showing.
@@ -43,6 +47,9 @@ class EditorState {
 
   EditorState copyWith({
     bool? loading,
+    String? Function()? error,
+    String? Function()? saveError,
+    bool? saving,
     String? name,
     EditDoc? doc,
     EditDoc? Function()? draft,
@@ -50,10 +57,12 @@ class EditorState {
     bool? canUndo,
     bool? canRedo,
     List<MediaSource>? missing,
-    PreviewTextures? textures,
+    PreviewTextures? Function()? textures,
   }) => EditorState(
     loading: loading ?? this.loading,
-    error: error,
+    error: error == null ? this.error : error(),
+    saveError: saveError == null ? this.saveError : saveError(),
+    saving: saving ?? this.saving,
     name: name ?? this.name,
     doc: doc ?? this.doc,
     draft: draft == null ? this.draft : draft(),
@@ -61,7 +70,7 @@ class EditorState {
     canUndo: canUndo ?? this.canUndo,
     canRedo: canRedo ?? this.canRedo,
     missing: missing ?? this.missing,
-    textures: textures ?? this.textures,
+    textures: textures == null ? this.textures : textures(),
   );
 }
 
@@ -73,6 +82,7 @@ class EditorController extends Notifier<EditorState> {
   late MediaEngine _media;
   Future<void> _saving = Future.value();
   Timer? _previewTimer;
+  int _saveRevision = 0;
 
   /// Kept outside [state] because it changes on every frame.
   final preview = ValueNotifier(
@@ -145,9 +155,24 @@ class EditorController extends Notifier<EditorState> {
   void _save(EditDoc doc) {
     final repo = ref.read(projectsRepoProvider);
     // Writes are chained so an older edit can never land after a newer one.
-    _saving = _saving
-        .then((_) => repo.saveDoc(projectId, doc))
-        .catchError((Object e) => debugPrint('Autosave failed: $e'));
+    final revision = ++_saveRevision;
+    state = state.copyWith(saving: true);
+    _saving = _saving.then((_) async {
+      try {
+        await repo.saveDoc(projectId, doc);
+        if (ref.mounted && revision == _saveRevision) {
+          state = state.copyWith(saving: false, saveError: () => null);
+        }
+      } catch (e) {
+        debugPrint('Autosave failed: $e');
+        if (ref.mounted && revision == _saveRevision) {
+          state = state.copyWith(
+            saving: false,
+            saveError: () => 'Changes could not be saved. Please retry.',
+          );
+        }
+      }
+    });
   }
 
   void _sync({int? atUs}) {
@@ -251,7 +276,10 @@ class EditorController extends Notifier<EditorState> {
     final found = result.sources.first;
     final sameLength =
         (found.durationUs - source.durationUs).abs() <= 100000 &&
-        found.hasVideo == source.hasVideo;
+        found.hasVideo == source.hasVideo &&
+        found.hasAudio == source.hasAudio &&
+        (!source.hasVideo ||
+            (found.width == source.width && found.height == source.height));
     if (!sameLength) {
       await _media.host.releaseUris([found.uri]);
       return 'That isn’t the same recording. Choose the file with length '
@@ -309,7 +337,14 @@ class EditorController extends Notifier<EditorState> {
     _platform(_media.host.seek(at));
   }
 
-  Future<void> flush() => _saving;
+  void retrySave() => _save(state.doc);
+
+  Future<void> flush() async {
+    await _saving;
+    if (ref.mounted && state.saveError != null) {
+      throw StateError(state.saveError!);
+    }
+  }
 }
 
 abstract final class ProjectId {
