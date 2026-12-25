@@ -62,7 +62,7 @@ object MediaFiles {
         .take(12).joinToString("") { "%02x".format(it) }
 
     fun thumbnails(context: Context, uri: Uri, timesUs: List<Long>, height: Int): List<String> {
-        require(height in 1..512 && timesUs.size <= 512 && timesUs.all { it >= 0 })
+        require(height in 1..1280 && timesUs.size <= 512 && timesUs.all { it >= 0 })
         val revision = revision(context, uri)
         val dir = File(context.cacheDir, "thumbs").apply { mkdirs() }
         val files = timesUs.map { File(dir, "${key("$uri|$revision|$it|$height")}.jpg") }

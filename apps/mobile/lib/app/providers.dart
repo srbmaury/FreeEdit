@@ -25,12 +25,22 @@ final mediaProvider = Provider((ref) => MediaEngine(MediaHost()));
 final analyticsProvider = Provider<Analytics>((ref) => const DebugAnalytics());
 
 /// One frame of a recording, as a file path ('' when it has none).
+/// Small enough for the timeline and lists; [posterProvider] fills a page.
 final thumbProvider = FutureProvider.autoDispose
     .family<String, ({String uri, int timeUs})>((ref, key) async {
       final paths = await ref.watch(mediaProvider).host.thumbnails(key.uri, [
         key.timeUs,
       ], 144);
       ref.keepAlive();
+      return paths.first;
+    }, retry: (_, _) => null);
+
+/// Like [thumbProvider], but sharp across the whole width of a phone.
+final posterProvider = FutureProvider.autoDispose
+    .family<String, ({String uri, int timeUs})>((ref, key) async {
+      final paths = await ref.watch(mediaProvider).host.thumbnails(key.uri, [
+        key.timeUs,
+      ], 1280);
       return paths.first;
     }, retry: (_, _) => null);
 
