@@ -10,6 +10,7 @@ import 'package:freeedit/app/providers.dart';
 import 'package:freeedit/data/database.dart';
 import 'package:freeedit/data/project_repository.dart';
 import 'package:freeedit/domain/project.dart';
+import 'package:freeedit/features/export/export_screen.dart';
 import 'package:freeedit/features/editor/panels/marks_panel.dart';
 import 'package:freeedit/domain/timeline.dart';
 import 'package:freeedit/features/export/export_controller.dart';
@@ -422,6 +423,14 @@ void main() {
     await finish(tester);
   });
 
+  test('projects get different names', () async {
+    for (final name in ['Trip', 'Trip', 'Beach', 'Trip']) {
+      await repo.create(name, const EditDoc());
+    }
+    final names = [for (final p in await repo.watch().first) p.name];
+    expect(names.toSet(), {'Trip', 'Trip 2', 'Trip 3', 'Beach'});
+  });
+
   test('voices and saved speech get names', () {
     SpeechVoice voice(String id, [String? name, String language = 'en']) =>
         SpeechVoice(
@@ -500,6 +509,37 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text(choice).hitTestable(), findsOneWidget, reason: tool);
     }
+    await finish(tester);
+  });
+
+  testWidgets('a small shape can be moved and resized', (tester) async {
+    final id = await seed();
+    await repo.saveDoc(
+      id,
+      (await saved()).withCanvas(ratio: CanvasRatio.vertical),
+    );
+    await start(tester);
+    tester.view.devicePixelRatio = 3;
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/editor/$id?tool=annotate');
+    await tester.pumpAndSettle();
+    final picture = tester.getRect(find.byType(MarkOutline));
+    final before = host.plan!.marks.single;
+    final corner = Offset(
+      picture.left + (before.x + before.w / 2) * picture.width,
+      picture.top + (before.y + before.h / 2) * picture.height,
+    );
+    // From the middle, which is close to the corner here.
+    expect((corner - picture.center).distance, lessThan(28));
+    await tester.dragFrom(picture.center, const Offset(0, -40));
+    await tester.pumpAndSettle();
+    final moved = host.plan!.marks.single;
+    expect(moved.h, before.h);
+    expect(moved.y, lessThan(before.y));
+    // Just outside the corner still resizes.
+    await tester.dragFrom(corner + const Offset(8, -32), const Offset(0, 40));
+    await tester.pumpAndSettle();
+    expect(host.plan!.marks.single.h, greaterThan(before.h));
     await finish(tester);
   });
 
@@ -687,6 +727,12 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('68%'), findsOneWidget);
+    final slot = find.descendant(
+      of: find.byType(ExportScreen),
+      matching: find.byType(NativeAdSlot, skipOffstage: false),
+      skipOffstage: false,
+    );
+    expect(slot, findsNothing);
     engine.onExport(
       ExportEvent(jobId: id, phase: ExportPhase.failed, message: 'Disk full.'),
     );
@@ -710,6 +756,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Saved to your phone'), findsOneWidget);
+    // An ad may only appear below the buttons, once the file is saved.
+    expect(slot, findsOneWidget);
+    expect(
+      tester.getTopLeft(slot).dy,
+      greaterThan(tester.getBottomLeft(find.text('Share')).dy),
+    );
     await tester.tap(find.text('Back to projects'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Sort projects'), findsOneWidget);
@@ -866,5 +918,8 @@ void main() {
     p.shown(t);
     expect(p.allows(exports: 3, now: t.add(const Duration(minutes: 9))), false);
     expect(p.allows(exports: 3, now: t.add(const Duration(minutes: 10))), true);
+    // The finished screen has its own ad only when no full-screen one is due.
+    expect(AdsService().fullScreenDue(1), false);
+    expect(AdsService().fullScreenDue(2), true);
   });
 }

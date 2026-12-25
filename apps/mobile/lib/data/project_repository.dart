@@ -69,7 +69,15 @@ class ProjectRepository {
     );
   }
 
+  /// Adds a number to [name] if another project already has it.
   Future<String> create(String name, EditDoc doc) async {
+    final taken = {
+      for (final p in await _db.select(_db.projects).get()) p.name,
+    };
+    var free = name;
+    for (var n = 2; taken.contains(free); n++) {
+      free = '$name $n';
+    }
     final id = newId();
     final now = DateTime.now();
     await _db
@@ -77,7 +85,7 @@ class ProjectRepository {
         .insert(
           ProjectsCompanion.insert(
             id: id,
-            name: name,
+            name: free,
             createdAt: now,
             updatedAt: now,
             doc: jsonEncode(doc.toJson()),

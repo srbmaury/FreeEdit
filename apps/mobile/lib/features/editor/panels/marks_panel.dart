@@ -370,8 +370,13 @@ class _MarkOutlineState extends State<MarkOutline> {
               );
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onPanDown: (d) =>
-                    _resize = (d.localPosition - corner).distance < 28,
+                onPanDown: (d) {
+                  // Inside a small outline, the corner leaves room to move it.
+                  final reach = rect.contains(d.localPosition)
+                      ? (rect.shortestSide / 3).clamp(10, 28)
+                      : 28;
+                  _resize = (d.localPosition - corner).distance < reach;
+                },
                 onPanUpdate: (d) => widget.edit.onDrag?.call(
                   d.delta.dx / box.maxWidth,
                   d.delta.dy / box.maxHeight,

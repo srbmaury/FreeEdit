@@ -306,7 +306,11 @@ void main() {
 
   testWidgets('crossfades recordings that are only sound', (_) async {
     final doc = fade(await open(['voice.m4a', 'voice.m4a']), 1, 1 * s);
-    expectDone(await export(doc, audioOnly: true), doc);
+    final e = await export(doc, audioOnly: true);
+    expectDone(e, doc);
+    // Nothing but the sound, at no more than 200 kbps, and its index.
+    final size = (await host.probe(e.outputUri!)).sizeBytes;
+    expect(size, lessThan(25000 * doc.durationUs / s + 30000));
   });
 
   testWidgets('speaks and mixes narration', (_) async {
