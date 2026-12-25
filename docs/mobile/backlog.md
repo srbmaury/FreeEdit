@@ -2,7 +2,8 @@
 
 ## Known limitations
 
-- Tested on one Android 16 emulator only. No physical phone, so hardware encoders, HDR footage and performance are unproven.
+- Tested on one Android 16 emulator, and one real phone (OPPO CPH2729, Android 16) where the engine tests pass. HDR footage, long recordings, older Android versions and slow phones are unproven.
+- Thumbnails come from a nearby keyframe, so on some phones they can be about a second off. Exports are not affected.
 - An export goes on when the app is left or swiped away. It stops if the app is force-stopped or the phone restarts, and Android 15 and newer limit it to six hours.
 - Noise removal has only been timed on an emulator on a fast Mac. A slow phone may stutter while previewing it; exports would only take longer.
 - Noise removal is trained on speech and can thin out music.
@@ -15,9 +16,15 @@
 - Annotations have no icons, callouts, pictures, drawings or animation yet.
 - Overlapping texts also overlap on the timeline.
 - The photo picker hides real file names, so such projects are named by date.
-- iOS has not been built.
+
+### iPhone
+
+- Tested on an iPhone 17 Pro simulator with iOS 26.5 only. No real iPhone, so speed, heat, HDR footage and older iOS versions are unproven.
+- Leaving the app during an export starts it again on return. iOS doesn't allow the work in the background.
+- Picked videos are copied into the app, so a project takes as much storage as its videos.
+- Pinching, rotation and iPad layouts have not been checked by hand.
 
 ## Next
 
 1. Try real phones: a low-end one, a Samsung and a Pixel, with HDR, variable-frame-rate and long recordings.
-2. iOS.
+2. Try a real iPhone.

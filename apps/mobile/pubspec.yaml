@@ -15,6 +15,7 @@ dependencies:
   go_router: ^18.2.1
   google_mobile_ads: ^9.3.0
   material_ui: ^1.1.0
+  path_provider: ^2.1.7
   uuid: ^4.7.0
 
 dev_dependencies:

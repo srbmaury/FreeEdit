@@ -249,6 +249,34 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('the timeline keeps its place when a tool opens and closes', (
+    tester,
+  ) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    engine.onPreview(
+      PreviewState(
+        positionUs: 4000000,
+        playing: false,
+        buffering: false,
+        ended: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    double left() =>
+        tester.getTopLeft(find.bySemanticsLabel('Clip 1 of 1, 00:10.0')).dx;
+    final before = left();
+    await tester.tap(find.text('Trim'));
+    await tester.pumpAndSettle();
+    expect(left(), closeTo(before, 1));
+    await tester.tap(find.byTooltip('Close Trim'));
+    await tester.pumpAndSettle();
+    expect(left(), closeTo(before, 1));
+    await finish(tester);
+  });
+
   testWidgets('a join can dissolve, and be undone', (tester) async {
     final id = await seed();
     await start(tester);

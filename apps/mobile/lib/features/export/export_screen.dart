@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -163,7 +165,11 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
             style: context.text.bodyMedium,
           ),
           Text(
-            audioOnly
+            defaultTargetPlatform == TargetPlatform.iOS
+                ? audioOnly
+                      ? 'Saved to the Files app, under FreeEdit.'
+                      : 'Saved to Photos, without a watermark.'
+                : audioOnly
                 ? 'Saved to Music/FreeEdit.'
                 : 'Saved to Movies/FreeEdit, without a watermark.',
             style: context.text.bodySmall,
@@ -237,7 +243,11 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                 LinearProgressIndicator(value: progress, minHeight: 8),
                 const SizedBox(height: 16),
                 Text(
-                  'You can use other apps while this finishes.',
+                  defaultTargetPlatform == TargetPlatform.iOS
+                      ? 'Keep FreeEdit open. If you leave, the export starts '
+                            'again when you come back.'
+                      : 'You can use other apps while this finishes.',
+                  textAlign: TextAlign.center,
                   style: context.text.bodyMedium?.copyWith(
                     color: context.fe.muted,
                   ),
@@ -279,7 +289,8 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Saved to your phone',
+              // iPhones say where, because it depends on what the user allows.
+              e.message ?? 'Saved to your phone',
               textAlign: TextAlign.center,
               style: context.text.titleMedium,
             ),

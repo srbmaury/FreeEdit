@@ -1,0 +1,3 @@
+#include "Generated.xcconfig"
+// Google's public sample app ID. Store builds pass their own ADMOB_APP_ID to xcodebuild.
+ADMOB_APP_ID=ca-app-pub-3940256099942544~1458002511

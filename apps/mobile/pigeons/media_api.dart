@@ -7,6 +7,7 @@ import 'package:pigeon/pigeon.dart';
     dartPackageName: 'freeedit',
     kotlinOut:
         'android/app/src/main/kotlin/com/srbmaury/freeedit/media/MediaApi.g.kt',
+    swiftOut: 'ios/Runner/Media/MediaApi.g.swift',
     kotlinOptions: KotlinOptions(package: 'com.srbmaury.freeedit.media'),
   ),
 )

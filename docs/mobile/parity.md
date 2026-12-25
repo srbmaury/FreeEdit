@@ -1,6 +1,6 @@
 # Feature parity
 
-| Feature | Web | Android |
+| Feature | Web | Android and iPhone |
 |---|---|---|
 | Trim, split, delete, undo and redo | Yes | Yes |
 | Join clips | Up to 8 matching clips | Up to 20 at a time, any mix of sizes |
