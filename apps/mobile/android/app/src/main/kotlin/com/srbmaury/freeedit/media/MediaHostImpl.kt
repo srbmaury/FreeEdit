@@ -83,10 +83,29 @@ class MediaHostImpl(
         activity.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         uri
     } catch (e: SecurityException) {
-        copies.mkdirs()
+        if (!copies.mkdirs() && !copies.isDirectory) throw IOException("Media storage unavailable.")
+        val length = activity.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+        val reserve = 50_000_000L
+        if (length >= 0 && length > copies.usableSpace - reserve) throw IOException("Not enough storage to import this file.")
         val file = File(copies, UUID.randomUUID().toString())
         try {
-            activity.contentResolver.openInputStream(uri)!!.use { i -> file.outputStream().use { i.copyTo(it) } }
+            activity.contentResolver.openInputStream(uri)?.use { input ->
+                file.outputStream().use { output ->
+                    val buffer = ByteArray(256 * 1024)
+                    var sinceCheck = 0L
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (sinceCheck == 0L || sinceCheck >= 16L * 1024 * 1024) {
+                            if (copies.usableSpace < reserve + count) throw IOException("Not enough storage to import this file.")
+                            sinceCheck = 0
+                        }
+                        output.write(buffer, 0, count)
+                        sinceCheck += count
+                    }
+                }
+            } ?: throw IOException("Unable to open media.")
+            if (length >= 0 && file.length() != length) throw IOException("Media copy was incomplete.")
         } catch (e: Exception) {
             file.delete()
             throw e
