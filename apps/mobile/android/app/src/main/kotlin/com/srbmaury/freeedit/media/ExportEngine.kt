@@ -20,6 +20,7 @@ import androidx.media3.transformer.VideoEncoderSettings
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ExecutorService
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -32,7 +33,12 @@ class ExportEngine(
 ) {
     private class Job(val request: ExportRequest, val file: File) {
         var transformer: Transformer? = null
-        @Volatile var cancelled = false
+        // 0 = cancellable, 1 = cancelled, 2 = publication committed.
+        private val publication = AtomicInteger(0)
+        val cancelled get() = publication.get() == 1
+        fun cancel() = publication.compareAndSet(0, 1)
+        fun commitPublication() = publication.compareAndSet(0, 2)
+        var abortEvent: ExportEvent? = null
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -44,19 +50,35 @@ class ExportEngine(
             fail(request.jobId, "busy", "Another export is still running.")
             return
         }
-        val dir = File(context.cacheDir, "exports").apply {
-            deleteRecursively() // Leftovers of an export that was killed.
-            mkdirs()
-        }
+        val dir = File(context.cacheDir, "exports")
         val current = Job(request, File(dir, "${request.jobId}.mp4"))
         job = current
-        val bytes = (request.videoBitrate + 192_000) / 8 * request.expectedDurationUs / 1_000_000
-        // The file briefly exists twice while it is copied to the gallery.
-        if (dir.usableSpace < bytes * 2 + 50_000_000) {
-            finish(current)
-            fail(request.jobId, "storage", "There isn’t enough free storage for this export.")
-            return
+        io.execute {
+            val error = try {
+                dir.deleteRecursively()
+                if (!dir.mkdirs() && !dir.isDirectory) throw IOException("mkdir")
+                val bytes = (request.videoBitrate + 192_000) / 8 * request.expectedDurationUs / 1_000_000
+                if (dir.usableSpace < bytes * 2 + 50_000_000) {
+                    failure(request.jobId, "storage", "There isn’t enough free storage for this export.")
+                } else null
+            } catch (e: Exception) {
+                failure(request.jobId, "storage", "Export storage could not be prepared.")
+            }
+            main.post {
+                if (job === current) {
+                    if (current.cancelled || error != null) {
+                        finish(current)
+                        emit(current.abortEvent ?: if (current.cancelled)
+                            ExportEvent(jobId = request.jobId, phase = ExportPhase.CANCELLED)
+                        else error!!)
+                    } else startTransformer(current)
+                }
+            }
         }
+    }
+
+    private fun startTransformer(current: Job) {
+        val request = current.request
         try {
             val transformer = Transformer.Builder(context)
                 .setAudioMimeType(MimeTypes.AUDIO_AAC)
@@ -136,7 +158,9 @@ class ExportEngine(
             }
             main.post {
                 finish(current)
-                emit(event)
+                emit(current.abortEvent ?: if (current.cancelled)
+                    ExportEvent(jobId = request.jobId, phase = ExportPhase.CANCELLED)
+                else event)
             }
         }
     }
@@ -149,7 +173,9 @@ class ExportEngine(
             current.request.fileName,
             if (audio) "audio/mp4" else "video/mp4",
             audio,
-        ) { current.cancelled }
+            commitPublication = current::commitPublication,
+            cancelled = { current.cancelled },
+        )
     }
 
     companion object {
@@ -160,6 +186,7 @@ class ExportEngine(
             name: String,
             mime: String,
             audio: Boolean,
+            commitPublication: () -> Boolean = { true },
             cancelled: () -> Boolean = { false },
         ): Uri? {
             val resolver = context.contentResolver
@@ -189,7 +216,7 @@ class ExportEngine(
                         }
                     }
                 }
-                if (cancelled()) {
+                if (cancelled() || !commitPublication()) {
                     resolver.delete(uri, null, null)
                     return null
                 }
@@ -205,15 +232,15 @@ class ExportEngine(
     fun cancel(jobId: String) {
         val current = job ?: return
         if (current.request.jobId != jobId) return
-        current.cancelled = true
-        val transformer = current.transformer ?: return // Saving stops at the next block.
+        if (!current.cancel()) return
+        val transformer = current.transformer ?: return // Preparation or saving will acknowledge cancellation.
         transformer.cancel()
         finish(current)
         emit(ExportEvent(jobId = jobId, phase = ExportPhase.CANCELLED))
     }
 
     private fun finish(current: Job) {
-        current.file.delete()
+        io.execute { current.file.delete() }
         if (job === current) job = null
     }
 
