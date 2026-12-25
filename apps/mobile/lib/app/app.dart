@@ -19,7 +19,10 @@ class _FreeEditAppState extends ConsumerState<FreeEditApp> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _showExport());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _showExport();
+      _tidyUp();
+    });
   }
 
   /// Returns to an export that went on after the app was closed.
@@ -27,6 +30,13 @@ class _FreeEditAppState extends ConsumerState<FreeEditApp> {
     final project = await ref.read(exportProvider.notifier).restore();
     if (project == null || !mounted) return;
     unawaited(ref.read(routerProvider).push('/export/$project'));
+  }
+
+  /// Deletes narration left over from edits that were undone or replaced.
+  Future<void> _tidyUp() async {
+    final host = ref.read(mediaProvider).host;
+    final used = await ref.read(projectsRepoProvider).narrationUris();
+    if (used != null) await host.keepNarrations(used);
   }
 
   @override

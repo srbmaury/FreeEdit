@@ -78,10 +78,11 @@ object PlanBuilder {
                     .build()
             )
         }
+        val spoken = if (C.TRACK_TYPE_AUDIO in tracks) narrations(plan) else emptyList()
         val overlays: List<Effect> =
             if (video && plan.texts.isNotEmpty()) listOf(OverlayEffect(listOf(TextLayer(plan.texts))))
             else emptyList()
-        return Composition.Builder(sequences)
+        return Composition.Builder(sequences + spoken)
             .setEffects(Effects(emptyList(), overlays))
             .apply {
                 if (video) setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
@@ -141,6 +142,39 @@ object PlanBuilder {
         return result
     }
 
+    /** Narration that overlaps needs a track each. */
+    private fun narrations(plan: EditPlan): List<EditedMediaItemSequence> {
+        val total = plan.clips.sumOf { it.lengthUs - it.fadeUs }
+        val lanes = mutableListOf<Track>()
+        plan.narrations.sortedBy { it.startUs }.forEach { n ->
+            val lane = lanes.firstOrNull { it.at <= n.startUs }
+                ?: Track(C.TRACK_TYPE_AUDIO).also { lanes += it }
+            val media = MediaItem.Builder()
+                .setUri(Uri.parse(n.uri))
+                .setClippingConfiguration(
+                    MediaItem.ClippingConfiguration.Builder().setEndPositionUs(n.durationUs).build()
+                )
+                .build()
+            val sound = buildList<AudioProcessor> {
+                if (n.volume != 1.0) add(gain(n.volume.toFloat()))
+                // Cut off by the end of the project.
+                if (n.durationUs < n.sourceDurationUs) {
+                    add(GainProcessor(fades(0, min(50_000, n.durationUs), n.durationUs)))
+                }
+            }
+            lane.add(
+                EditedMediaItem.Builder(media)
+                    .setDurationUs(n.sourceDurationUs)
+                    .setRemoveVideo(true)
+                    .setEffects(Effects(sound, emptyList()))
+                    .build(),
+                n.startUs,
+                n.startUs + n.durationUs,
+            )
+        }
+        return lanes.map { it.build(total) }
+    }
+
     /** The end of every clip that fades into the next one, one after another. */
     fun clipEnds(context: Context, plan: EditPlan): ClipEnds? {
         if (!plan.hasVideo || !plan.crossfades) return null
@@ -179,7 +213,8 @@ object PlanBuilder {
     /** A sequence that fills the time between its items. */
     private class Track(type: Int) {
         private val sequence = EditedMediaItemSequence.Builder(setOf(type))
-        private var at = 0L
+        var at = 0L
+            private set
         var used = false
             private set
 

@@ -431,10 +431,176 @@ class PlanText {
   }
 }
 
+class PlanNarration {
+  PlanNarration({
+    required this.uri,
+    required this.sourceDurationUs,
+    required this.startUs,
+    required this.durationUs,
+    required this.volume,
+  });
+
+  String uri;
+
+  int sourceDurationUs;
+
+  int startUs;
+
+  /// Shorter than the recording when the project ends first.
+  int durationUs;
+
+  double volume;
+
+  List<Object?> _toList() {
+    return <Object?>[uri, sourceDurationUs, startUs, durationUs, volume];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlanNarration decode(Object result) {
+    result as List<Object?>;
+    return PlanNarration(
+      uri: result[0]! as String,
+      sourceDurationUs: result[1]! as int,
+      startUs: result[2]! as int,
+      durationUs: result[3]! as int,
+      volume: result[4]! as double,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlanNarration || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(uri, other.uri) &&
+        _deepEquals(sourceDurationUs, other.sourceDurationUs) &&
+        _deepEquals(startUs, other.startUs) &&
+        _deepEquals(durationUs, other.durationUs) &&
+        _deepEquals(volume, other.volume);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlanNarration(uri: $uri, sourceDurationUs: $sourceDurationUs, startUs: $startUs, durationUs: $durationUs, volume: $volume)';
+  }
+}
+
+class SpeechVoice {
+  SpeechVoice({
+    required this.id,
+    required this.language,
+    required this.languageName,
+  });
+
+  String id;
+
+  String language;
+
+  String languageName;
+
+  List<Object?> _toList() {
+    return <Object?>[id, language, languageName];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SpeechVoice decode(Object result) {
+    result as List<Object?>;
+    return SpeechVoice(
+      id: result[0]! as String,
+      language: result[1]! as String,
+      languageName: result[2]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SpeechVoice || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(id, other.id) &&
+        _deepEquals(language, other.language) &&
+        _deepEquals(languageName, other.languageName);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SpeechVoice(id: $id, language: $language, languageName: $languageName)';
+  }
+}
+
+class SpeechResult {
+  SpeechResult({required this.uri, required this.durationUs});
+
+  String uri;
+
+  int durationUs;
+
+  List<Object?> _toList() {
+    return <Object?>[uri, durationUs];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static SpeechResult decode(Object result) {
+    result as List<Object?>;
+    return SpeechResult(
+      uri: result[0]! as String,
+      durationUs: result[1]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! SpeechResult || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(uri, other.uri) &&
+        _deepEquals(durationUs, other.durationUs);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'SpeechResult(uri: $uri, durationUs: $durationUs)';
+  }
+}
+
 class EditPlan {
   EditPlan({
     required this.clips,
     required this.texts,
+    required this.narrations,
     required this.width,
     required this.height,
     required this.fill,
@@ -445,6 +611,8 @@ class EditPlan {
   List<PlanClip> clips;
 
   List<PlanText> texts;
+
+  List<PlanNarration> narrations;
 
   int width;
 
@@ -457,7 +625,16 @@ class EditPlan {
   bool hasAudio;
 
   List<Object?> _toList() {
-    return <Object?>[clips, texts, width, height, fill, hasVideo, hasAudio];
+    return <Object?>[
+      clips,
+      texts,
+      narrations,
+      width,
+      height,
+      fill,
+      hasVideo,
+      hasAudio,
+    ];
   }
 
   Object encode() {
@@ -469,11 +646,12 @@ class EditPlan {
     return EditPlan(
       clips: (result[0]! as List<Object?>).cast<PlanClip>(),
       texts: (result[1]! as List<Object?>).cast<PlanText>(),
-      width: result[2]! as int,
-      height: result[3]! as int,
-      fill: result[4]! as bool,
-      hasVideo: result[5]! as bool,
-      hasAudio: result[6]! as bool,
+      narrations: (result[2]! as List<Object?>).cast<PlanNarration>(),
+      width: result[3]! as int,
+      height: result[4]! as int,
+      fill: result[5]! as bool,
+      hasVideo: result[6]! as bool,
+      hasAudio: result[7]! as bool,
     );
   }
 
@@ -488,6 +666,7 @@ class EditPlan {
     }
     return _deepEquals(clips, other.clips) &&
         _deepEquals(texts, other.texts) &&
+        _deepEquals(narrations, other.narrations) &&
         _deepEquals(width, other.width) &&
         _deepEquals(height, other.height) &&
         _deepEquals(fill, other.fill) &&
@@ -501,7 +680,7 @@ class EditPlan {
 
   @override
   String toString() {
-    return 'EditPlan(clips: $clips, texts: $texts, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
+    return 'EditPlan(clips: $clips, texts: $texts, narrations: $narrations, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
   }
 }
 
@@ -897,23 +1076,32 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlanText) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is EditPlan) {
+    } else if (value is PlanNarration) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is ExportRequest) {
+    } else if (value is SpeechVoice) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is ExportEvent) {
+    } else if (value is SpeechResult) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is ExportStatus) {
+    } else if (value is EditPlan) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewTextures) {
+    } else if (value is ExportRequest) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewState) {
+    } else if (value is ExportEvent) {
       buffer.putUint8(140);
+      writeValue(buffer, value.encode());
+    } else if (value is ExportStatus) {
+      buffer.putUint8(141);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewTextures) {
+      buffer.putUint8(142);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewState) {
+      buffer.putUint8(143);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -938,16 +1126,22 @@ class _PigeonCodec extends StandardMessageCodec {
       case 134:
         return PlanText.decode(readValue(buffer)!);
       case 135:
-        return EditPlan.decode(readValue(buffer)!);
+        return PlanNarration.decode(readValue(buffer)!);
       case 136:
-        return ExportRequest.decode(readValue(buffer)!);
+        return SpeechVoice.decode(readValue(buffer)!);
       case 137:
-        return ExportEvent.decode(readValue(buffer)!);
+        return SpeechResult.decode(readValue(buffer)!);
       case 138:
-        return ExportStatus.decode(readValue(buffer)!);
+        return EditPlan.decode(readValue(buffer)!);
       case 139:
-        return PreviewTextures.decode(readValue(buffer)!);
+        return ExportRequest.decode(readValue(buffer)!);
       case 140:
+        return ExportEvent.decode(readValue(buffer)!);
+      case 141:
+        return ExportStatus.decode(readValue(buffer)!);
+      case 142:
+        return PreviewTextures.decode(readValue(buffer)!);
+      case 143:
         return PreviewState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1197,6 +1391,99 @@ class MediaHost {
       binaryMessenger: pigeonVar_binaryMessenger,
     );
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// The phone's voices that work without the internet, its default first.
+  Future<List<SpeechVoice>> voices() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.voices$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return (pigeonVar_replyValue! as List<Object?>).cast<SpeechVoice>();
+  }
+
+  Future<SpeechResult> speak(String text, String voice, double rate) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.speak$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[text, voice, rate],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as SpeechResult;
+  }
+
+  Future<void> stopSpeaking() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.stopSpeaking$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  Future<void> openVoiceSettings() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.openVoiceSettings$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// Deletes older narration that no project uses any more.
+  Future<void> keepNarrations(List<String> uris) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.keepNarrations$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[uris],
+    );
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
       pigeonVar_replyList,

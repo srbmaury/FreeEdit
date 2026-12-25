@@ -68,6 +68,29 @@ class FakeHost extends MediaHost {
   Future<void> seek(int us) async {}
   @override
   Future<void> releasePreview() async {}
+  List<SpeechVoice> installed = [
+    for (final n in ['a', 'b'])
+      SpeechVoice(id: n, language: 'en-IN', languageName: 'English (India)'),
+  ];
+  final spoken = <(String, String, double)>[];
+  List<String>? kept;
+  @override
+  Future<List<SpeechVoice>> voices() async => installed;
+  @override
+  Future<SpeechResult> speak(String text, String voice, double rate) async {
+    spoken.add((text, voice, rate));
+    return SpeechResult(
+      uri: 'file:///n${spoken.length}.wav',
+      durationUs: 3000000,
+    );
+  }
+
+  @override
+  Future<void> stopSpeaking() async {}
+  @override
+  Future<void> openVoiceSettings() async {}
+  @override
+  Future<void> keepNarrations(List<String> uris) async => kept = uris;
   @override
   Future<void> startExport(ExportRequest r) async => export = r;
   @override
@@ -254,6 +277,77 @@ void main() {
     await tester.tap(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
     expect(host.plan!.clips.last.fadeUs, 0);
+    await finish(tester);
+  });
+
+  Future<String> openNarration(WidgetTester tester) async {
+    final id = await seed();
+    await start(tester);
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/editor/$id?tool=narration');
+    await tester.pumpAndSettle();
+    return id;
+  }
+
+  testWidgets('narration is made, added, changed and deleted', (tester) async {
+    await openNarration(tester);
+    await tester.enterText(find.byType(TextField).first, ' Hello there. ');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Voice 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Generate'));
+    await tester.pumpAndSettle();
+    expect(host.spoken, [('Hello there.', 'b', 1.0)]);
+    // The keyboard stays away so the controls can be seen.
+    expect(tester.testTextInput.isVisible, false);
+    expect(host.plan!.narrations.single.uri, 'file:///n1.wav');
+    expect((await saved()).narrations, isEmpty);
+
+    // Speech that no longer matches the text can't be added.
+    await tester.enterText(find.byType(TextField).first, 'Hello again.');
+    await tester.pumpAndSettle();
+    expect(find.text('Add to project'), findsNothing);
+    await tester.tap(find.text('Generate again'));
+    await tester.pumpAndSettle();
+    expect(host.released, ['file:///n1.wav']);
+    await tester.tap(find.text('Add to project'));
+    await tester.pumpAndSettle();
+    final n = (await saved()).narrations.single;
+    expect((n.text, n.voice, n.uri), ('Hello again.', 'b', 'file:///n2.wav'));
+    expect(host.released, ['file:///n1.wav']);
+
+    await tester.tap(find.text('Hello again.'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete narration'));
+    await tester.tap(find.text('Delete narration'));
+    await tester.pumpAndSettle();
+    expect((await saved()).narrations, isEmpty);
+    // The file stays, so this can be undone.
+    expect(host.released, ['file:///n1.wav']);
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect((await saved()).narrations, hasLength(1));
+    await finish(tester);
+  });
+
+  testWidgets('narration that is not added is thrown away', (tester) async {
+    await openNarration(tester);
+    await tester.enterText(find.byType(TextField).first, 'Hi');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Generate'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close Narration'));
+    await tester.pumpAndSettle();
+    expect(host.released, ['file:///n1.wav']);
+    expect(host.plan!.narrations, isEmpty);
+    await finish(tester);
+  });
+
+  testWidgets('narration explains a phone without voices', (tester) async {
+    host.installed = [];
+    await openNarration(tester);
+    expect(find.text('Open voice settings'), findsOneWidget);
+    expect(find.text('Generate'), findsNothing);
     await finish(tester);
   });
 

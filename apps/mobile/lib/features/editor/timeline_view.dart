@@ -22,6 +22,7 @@ class TimelineView extends ConsumerStatefulWidget {
     required this.projectId,
     required this.onText,
     required this.onJoin,
+    required this.onNarration,
     this.compact = false,
   });
 
@@ -33,6 +34,7 @@ class TimelineView extends ConsumerStatefulWidget {
 
   /// Called with the clip after the join that was tapped.
   final ValueChanged<int> onJoin;
+  final ValueChanged<Narration> onNarration;
 
   @override
   ConsumerState<TimelineView> createState() => _TimelineViewState();
@@ -100,7 +102,8 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         _audio +
         _gap +
         _text +
-        _gap;
+        _gap +
+        (doc.narrations.isEmpty ? 0 : _text + _gap);
     return ColoredBox(
       color: context.fe.surface,
       child: Column(
@@ -341,6 +344,42 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    for (final n in doc.narrations) {
+      final end = math.min(n.endUs, doc.durationUs);
+      final left = _x(n.startUs), width = _x(end - n.startUs);
+      if (left > to || left + width < from) continue;
+      children.add(
+        Positioned(
+          left: half + left,
+          width: math.max(4, width - 1),
+          top: textTop + _text + _gap,
+          height: _text,
+          child: Semantics(
+            label: 'Narration',
+            child: Material(
+              color: FeColors.audioTrack,
+              borderRadius: BorderRadius.circular(4),
+              clipBehavior: ui.Clip.hardEdge,
+              child: InkWell(
+                onTap: () => widget.onNarration(n),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 8,
+                  ),
+                  child: Text(
+                    n.text.replaceAll('\n', ' '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
+                  ),
                 ),
               ),
             ),

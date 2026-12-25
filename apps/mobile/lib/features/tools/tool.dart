@@ -23,6 +23,12 @@ enum Tool {
     Icons.noise_control_off,
     'Audio',
   ),
+  narration(
+    'Narration',
+    'Turn text into speech',
+    Icons.record_voice_over_outlined,
+    'Audio',
+  ),
   silence('Silence removal', 'Cut quiet sections', Icons.graphic_eq, 'Audio'),
   volume(
     'Volume',

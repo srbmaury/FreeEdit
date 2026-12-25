@@ -14,6 +14,7 @@ class ToolPanel extends StatelessWidget {
     this.action = 'Apply',
     this.onApply,
     this.hint,
+    this.closes = true,
   });
 
   final String title;
@@ -23,6 +24,9 @@ class ToolPanel extends StatelessWidget {
 
   /// Null disables the action.
   final VoidCallback? onApply;
+
+  /// Whether the tool closes after the action.
+  final bool closes;
   final List<Widget> children;
 
   @override
@@ -66,7 +70,7 @@ class ToolPanel extends StatelessWidget {
               : () {
                   try {
                     onApply!();
-                    onClose();
+                    if (closes) onClose();
                   } on EditException catch (e) {
                     showMessage(context, e.message);
                   }

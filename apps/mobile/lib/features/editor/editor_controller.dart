@@ -181,6 +181,14 @@ class EditorController extends Notifier<EditorState> {
     );
   }
 
+  /// Shows a change without saving it and plays it from [atUs].
+  void audition(EditDoc doc, int atUs) {
+    _previewTimer?.cancel();
+    state = state.copyWith(draft: () => doc);
+    _show(doc, atUs: atUs);
+    play();
+  }
+
   void applyDraft() {
     if (state.draft case final draft?) apply(draft);
   }

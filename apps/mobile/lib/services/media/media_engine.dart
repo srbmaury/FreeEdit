@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 
@@ -91,6 +92,18 @@ class MediaEngine implements MediaEvents {
             look: c.look.name,
             lookIntensity: c.lookIntensity,
           ),
+      ],
+      narrations: [
+        for (final n in doc.narrations)
+          // The project ends with its clips, even in the middle of a sentence.
+          if (n.volume > 0 && n.startUs < doc.durationUs)
+            PlanNarration(
+              uri: n.uri,
+              sourceDurationUs: n.durationUs,
+              startUs: n.startUs,
+              durationUs: math.min(n.durationUs, doc.durationUs - n.startUs),
+              volume: n.volume,
+            ),
       ],
       texts: [
         for (final t in doc.texts)

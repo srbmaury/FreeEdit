@@ -480,9 +480,150 @@ data class PlanText (
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
+data class PlanNarration (
+  val uri: String,
+  val sourceDurationUs: Long,
+  val startUs: Long,
+  /** Shorter than the recording when the project ends first. */
+  val durationUs: Long,
+  val volume: Double
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlanNarration {
+      val uri = pigeonVar_list[0] as String
+      val sourceDurationUs = pigeonVar_list[1] as Long
+      val startUs = pigeonVar_list[2] as Long
+      val durationUs = pigeonVar_list[3] as Long
+      val volume = pigeonVar_list[4] as Double
+      return PlanNarration(uri, sourceDurationUs, startUs, durationUs, volume)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      uri,
+      sourceDurationUs,
+      startUs,
+      durationUs,
+      volume,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlanNarration
+    return MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.sourceDurationUs, other.sourceDurationUs) && MediaApiPigeonUtils.deepEquals(this.startUs, other.startUs) && MediaApiPigeonUtils.deepEquals(this.durationUs, other.durationUs) && MediaApiPigeonUtils.deepEquals(this.volume, other.volume)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.uri)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.sourceDurationUs)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.startUs)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.durationUs)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.volume)
+    return result
+  }
+  override fun toString(): String {
+    return "PlanNarration(uri=$uri, sourceDurationUs=$sourceDurationUs, startUs=$startUs, durationUs=$durationUs, volume=$volume)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class SpeechVoice (
+  val id: String,
+  val language: String,
+  val languageName: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SpeechVoice {
+      val id = pigeonVar_list[0] as String
+      val language = pigeonVar_list[1] as String
+      val languageName = pigeonVar_list[2] as String
+      return SpeechVoice(id, language, languageName)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      id,
+      language,
+      languageName,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SpeechVoice
+    return MediaApiPigeonUtils.deepEquals(this.id, other.id) && MediaApiPigeonUtils.deepEquals(this.language, other.language) && MediaApiPigeonUtils.deepEquals(this.languageName, other.languageName)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.id)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.language)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.languageName)
+    return result
+  }
+  override fun toString(): String {
+    return "SpeechVoice(id=$id, language=$language, languageName=$languageName)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class SpeechResult (
+  val uri: String,
+  val durationUs: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): SpeechResult {
+      val uri = pigeonVar_list[0] as String
+      val durationUs = pigeonVar_list[1] as Long
+      return SpeechResult(uri, durationUs)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      uri,
+      durationUs,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as SpeechResult
+    return MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.durationUs, other.durationUs)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.uri)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.durationUs)
+    return result
+  }
+  override fun toString(): String {
+    return "SpeechResult(uri=$uri, durationUs=$durationUs)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
 data class EditPlan (
   val clips: List<PlanClip>,
   val texts: List<PlanText>,
+  val narrations: List<PlanNarration>,
   val width: Long,
   val height: Long,
   val fill: Boolean,
@@ -494,18 +635,20 @@ data class EditPlan (
     fun fromList(pigeonVar_list: List<Any?>): EditPlan {
       val clips = pigeonVar_list[0] as List<PlanClip>
       val texts = pigeonVar_list[1] as List<PlanText>
-      val width = pigeonVar_list[2] as Long
-      val height = pigeonVar_list[3] as Long
-      val fill = pigeonVar_list[4] as Boolean
-      val hasVideo = pigeonVar_list[5] as Boolean
-      val hasAudio = pigeonVar_list[6] as Boolean
-      return EditPlan(clips, texts, width, height, fill, hasVideo, hasAudio)
+      val narrations = pigeonVar_list[2] as List<PlanNarration>
+      val width = pigeonVar_list[3] as Long
+      val height = pigeonVar_list[4] as Long
+      val fill = pigeonVar_list[5] as Boolean
+      val hasVideo = pigeonVar_list[6] as Boolean
+      val hasAudio = pigeonVar_list[7] as Boolean
+      return EditPlan(clips, texts, narrations, width, height, fill, hasVideo, hasAudio)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       clips,
       texts,
+      narrations,
       width,
       height,
       fill,
@@ -521,13 +664,14 @@ data class EditPlan (
       return true
     }
     val other = other as EditPlan
-    return MediaApiPigeonUtils.deepEquals(this.clips, other.clips) && MediaApiPigeonUtils.deepEquals(this.texts, other.texts) && MediaApiPigeonUtils.deepEquals(this.width, other.width) && MediaApiPigeonUtils.deepEquals(this.height, other.height) && MediaApiPigeonUtils.deepEquals(this.fill, other.fill) && MediaApiPigeonUtils.deepEquals(this.hasVideo, other.hasVideo) && MediaApiPigeonUtils.deepEquals(this.hasAudio, other.hasAudio)
+    return MediaApiPigeonUtils.deepEquals(this.clips, other.clips) && MediaApiPigeonUtils.deepEquals(this.texts, other.texts) && MediaApiPigeonUtils.deepEquals(this.narrations, other.narrations) && MediaApiPigeonUtils.deepEquals(this.width, other.width) && MediaApiPigeonUtils.deepEquals(this.height, other.height) && MediaApiPigeonUtils.deepEquals(this.fill, other.fill) && MediaApiPigeonUtils.deepEquals(this.hasVideo, other.hasVideo) && MediaApiPigeonUtils.deepEquals(this.hasAudio, other.hasAudio)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.clips)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.texts)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.narrations)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.width)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.height)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.fill)
@@ -536,7 +680,7 @@ data class EditPlan (
     return result
   }
   override fun toString(): String {
-    return "EditPlan(clips=$clips, texts=$texts, width=$width, height=$height, fill=$fill, hasVideo=$hasVideo, hasAudio=$hasAudio)"
+    return "EditPlan(clips=$clips, texts=$texts, narrations=$narrations, width=$width, height=$height, fill=$fill, hasVideo=$hasVideo, hasAudio=$hasAudio)"
   }
 }
 
@@ -863,30 +1007,45 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          EditPlan.fromList(it)
+          PlanNarration.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportRequest.fromList(it)
+          SpeechVoice.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportEvent.fromList(it)
+          SpeechResult.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportStatus.fromList(it)
+          EditPlan.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewTextures.fromList(it)
+          ExportRequest.fromList(it)
         }
       }
       140.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ExportEvent.fromList(it)
+        }
+      }
+      141.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ExportStatus.fromList(it)
+        }
+      }
+      142.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewTextures.fromList(it)
+        }
+      }
+      143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PreviewState.fromList(it)
         }
@@ -920,28 +1079,40 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is EditPlan -> {
+      is PlanNarration -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is ExportRequest -> {
+      is SpeechVoice -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is ExportEvent -> {
+      is SpeechResult -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is ExportStatus -> {
+      is EditPlan -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is PreviewTextures -> {
+      is ExportRequest -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is PreviewState -> {
+      is ExportEvent -> {
         stream.write(140)
+        writeValue(stream, value.toList())
+      }
+      is ExportStatus -> {
+        stream.write(141)
+        writeValue(stream, value.toList())
+      }
+      is PreviewTextures -> {
+        stream.write(142)
+        writeValue(stream, value.toList())
+      }
+      is PreviewState -> {
+        stream.write(143)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -966,6 +1137,13 @@ interface MediaHost {
   fun pause()
   fun seek(positionUs: Long)
   fun releasePreview()
+  /** The phone's voices that work without the internet, its default first. */
+  suspend fun voices(): List<SpeechVoice>
+  suspend fun speak(text: String, voice: String, rate: Double): SpeechResult
+  fun stopSpeaking()
+  fun openVoiceSettings()
+  /** Deletes older narration that no project uses any more. */
+  fun keepNarrations(uris: List<String>)
   fun startExport(request: ExportRequest)
   fun cancelExport(jobId: String)
   /**
@@ -1197,6 +1375,94 @@ interface MediaHost {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               api.releasePreview()
+              listOf(null)
+            } catch (exception: Throwable) {
+              MediaApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.voices$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.voices())
+              } catch (exception: Throwable) {
+                MediaApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.speak$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val textArg = args[0] as String
+            val voiceArg = args[1] as String
+            val rateArg = args[2] as Double
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.speak(textArg, voiceArg, rateArg))
+              } catch (exception: Throwable) {
+                MediaApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.stopSpeaking$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.stopSpeaking()
+              listOf(null)
+            } catch (exception: Throwable) {
+              MediaApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.openVoiceSettings$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              api.openVoiceSettings()
+              listOf(null)
+            } catch (exception: Throwable) {
+              MediaApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.keepNarrations$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val urisArg = args[0] as List<String>
+            val wrapped: List<Any?> = try {
+              api.keepNarrations(urisArg)
               listOf(null)
             } catch (exception: Throwable) {
               MediaApiPigeonUtils.wrapError(exception)
