@@ -39,15 +39,6 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     audioOnly: widget.tool == Tool.extractAudio,
   );
 
-  @override
-  void initState() {
-    super.initState();
-    // A finished export from earlier shouldn't be shown again.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(exportProvider.notifier).clear();
-    });
-  }
-
   void _leave() {
     final exports = ref.read(settingsProvider).exports;
     context.go('/projects');
@@ -246,7 +237,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                 LinearProgressIndicator(value: progress, minHeight: 8),
                 const SizedBox(height: 16),
                 Text(
-                  'Keep FreeEdit open until this finishes.',
+                  'You can use other apps while this finishes.',
                   style: context.text.bodyMedium?.copyWith(
                     color: context.fe.muted,
                   ),
@@ -275,11 +266,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
       }
     }
 
-    return PopScope(
-      onPopInvokedWithResult: (popped, _) {
-        // Routes can pop during a build, when providers may not change.
-        if (popped) Future(ref.read(exportProvider.notifier).clear);
-      },
+    return _ClearOnLeave(
       child: Scaffold(
         appBar: AppBar(title: const Text('Export complete')),
         body: ListView(
@@ -357,19 +344,36 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     );
   }
 
-  Widget _failure(ExportJob job) => Scaffold(
-    appBar: AppBar(title: const Text('Export')),
-    body: StateMessage(
-      icon: Icons.error_outline,
-      error: true,
-      title: 'The export didn’t finish',
-      body:
-          '${job.event.message ?? 'Something went wrong.'}\n'
-          'Your project is safe.',
+  Widget _failure(ExportJob job) => _ClearOnLeave(
+    child: Scaffold(
+      appBar: AppBar(title: const Text('Export')),
+      body: StateMessage(
+        icon: Icons.error_outline,
+        error: true,
+        title: 'The export didn’t finish',
+        body:
+            '${job.event.message ?? 'Something went wrong.'}\n'
+            'Your project is safe.',
+      ),
+      bottomNavigationBar: BottomAction(
+        label: 'Try again',
+        onPressed: ref.read(exportProvider.notifier).clear,
+      ),
     ),
-    bottomNavigationBar: BottomAction(
-      label: 'Try again',
-      onPressed: ref.read(exportProvider.notifier).clear,
-    ),
+  );
+}
+
+/// Forgets a finished export once its result has been seen.
+class _ClearOnLeave extends ConsumerWidget {
+  const _ClearOnLeave({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => PopScope(
+    onPopInvokedWithResult: (popped, _) {
+      // Routes can pop during a build, when providers may not change.
+      if (popped) Future(ref.read(exportProvider.notifier).clear);
+    },
+    child: child,
   );
 }

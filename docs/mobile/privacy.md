@@ -12,6 +12,6 @@ For the Play Data Safety form and the privacy policy. The owner has to confirm a
 
 Usage events contain counts, tool names and error codes, never media, names or text.
 
-Permissions the app declares itself: none for media. The ads library adds internet, network state and advertising ID.
+Permissions the app declares itself: none for media. It asks to show notifications when the first export starts, and works without them. A foreground service and wake lock keep exports running. The notification shows the project's name on the phone only. The ads library adds internet, network state and advertising ID.
 
 The website's privacy policy covers uploads to the hosted service. It does **not** cover this app and needs its own section before release.

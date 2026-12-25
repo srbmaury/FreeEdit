@@ -488,6 +488,8 @@ class EditPlan {
 class ExportRequest {
   ExportRequest({
     required this.jobId,
+    required this.projectId,
+    required this.title,
     required this.plan,
     required this.fileName,
     required this.audioOnly,
@@ -497,6 +499,11 @@ class ExportRequest {
   });
 
   String jobId;
+
+  String projectId;
+
+  /// Shown in the notification.
+  String title;
 
   EditPlan plan;
 
@@ -513,6 +520,8 @@ class ExportRequest {
   List<Object?> _toList() {
     return <Object?>[
       jobId,
+      projectId,
+      title,
       plan,
       fileName,
       audioOnly,
@@ -530,12 +539,14 @@ class ExportRequest {
     result as List<Object?>;
     return ExportRequest(
       jobId: result[0]! as String,
-      plan: result[1]! as EditPlan,
-      fileName: result[2]! as String,
-      audioOnly: result[3]! as bool,
-      maxFps: result[4]! as int,
-      videoBitrate: result[5]! as int,
-      expectedDurationUs: result[6]! as int,
+      projectId: result[1]! as String,
+      title: result[2]! as String,
+      plan: result[3]! as EditPlan,
+      fileName: result[4]! as String,
+      audioOnly: result[5]! as bool,
+      maxFps: result[6]! as int,
+      videoBitrate: result[7]! as int,
+      expectedDurationUs: result[8]! as int,
     );
   }
 
@@ -549,6 +560,8 @@ class ExportRequest {
       return true;
     }
     return _deepEquals(jobId, other.jobId) &&
+        _deepEquals(projectId, other.projectId) &&
+        _deepEquals(title, other.title) &&
         _deepEquals(plan, other.plan) &&
         _deepEquals(fileName, other.fileName) &&
         _deepEquals(audioOnly, other.audioOnly) &&
@@ -563,7 +576,7 @@ class ExportRequest {
 
   @override
   String toString() {
-    return 'ExportRequest(jobId: $jobId, plan: $plan, fileName: $fileName, audioOnly: $audioOnly, maxFps: $maxFps, videoBitrate: $videoBitrate, expectedDurationUs: $expectedDurationUs)';
+    return 'ExportRequest(jobId: $jobId, projectId: $projectId, title: $title, plan: $plan, fileName: $fileName, audioOnly: $audioOnly, maxFps: $maxFps, videoBitrate: $videoBitrate, expectedDurationUs: $expectedDurationUs)';
   }
 }
 
@@ -668,6 +681,60 @@ class ExportEvent {
   }
 }
 
+class ExportStatus {
+  ExportStatus({
+    required this.projectId,
+    required this.audioOnly,
+    required this.event,
+  });
+
+  String projectId;
+
+  bool audioOnly;
+
+  ExportEvent event;
+
+  List<Object?> _toList() {
+    return <Object?>[projectId, audioOnly, event];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static ExportStatus decode(Object result) {
+    result as List<Object?>;
+    return ExportStatus(
+      projectId: result[0]! as String,
+      audioOnly: result[1]! as bool,
+      event: result[2]! as ExportEvent,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! ExportStatus || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(projectId, other.projectId) &&
+        _deepEquals(audioOnly, other.audioOnly) &&
+        _deepEquals(event, other.event);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'ExportStatus(projectId: $projectId, audioOnly: $audioOnly, event: $event)';
+  }
+}
+
 class PreviewState {
   PreviewState({
     required this.positionUs,
@@ -766,8 +833,11 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ExportEvent) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewState) {
+    } else if (value is ExportStatus) {
       buffer.putUint8(138);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewState) {
+      buffer.putUint8(139);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -798,6 +868,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 137:
         return ExportEvent.decode(readValue(buffer)!);
       case 138:
+        return ExportStatus.decode(readValue(buffer)!);
+      case 139:
         return PreviewState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1085,6 +1157,43 @@ class MediaHost {
     final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
       <Object?>[jobId],
     );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+  }
+
+  /// The running export, or a finished one that wasn't cleared. An export
+  /// outlives the app's screen, so ask for it when the app opens.
+  Future<ExportStatus?> exportStatus() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.exportStatus$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: true,
+    );
+    return pigeonVar_replyValue as ExportStatus?;
+  }
+
+  Future<void> clearExport() async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.clearExport$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(null);
     final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
     _extractReplyValueOrThrow(
       pigeonVar_replyList,

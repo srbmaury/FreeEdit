@@ -19,5 +19,6 @@ The bridge between Dart and Kotlin is defined in `apps/mobile/pigeons/media_api.
 5. **Text follows its footage.** Cutting or speeding up a clip moves the text on it.
 6. **No media permission.** Files come from the system photo and document pickers. If a provider won't grant lasting access, the file is copied into the app.
 7. **An export is checked before it is reported.** Length and picture are verified, and only then is the file published to the gallery.
-8. **Unfinished features are hidden.** No disabled buttons and no simulated processing.
-9. **Ads stay out of the way.** One labelled native ad on Home and Projects, and a full-screen ad only when leaving a finished export: from the second export, at most every 10 minutes. Never in the editor or before a result.
+8. **An export belongs to the process, not to a screen.** `Exports.kt` runs it and `ExportService.kt`, a foreground service, keeps the process alive. The app asks for a running or unseen export when it opens.
+9. **Unfinished features are hidden.** No disabled buttons and no simulated processing.
+10. **Ads stay out of the way.** One labelled native ad on Home and Projects, and a full-screen ad only when leaving a finished export: from the second export, at most every 10 minutes. Never in the editor or before a result.

@@ -91,6 +91,19 @@ class ExportController extends Notifier<ExportJob?> {
     return null;
   }
 
+  /// Picks up an export that outlived the previous screen. Returns its project.
+  Future<String?> restore() async {
+    final status = await ref.read(mediaProvider).host.exportStatus();
+    if (status == null || state != null) return null;
+    state = ExportJob(
+      projectId: status.projectId,
+      jobId: status.event.jobId,
+      audioOnly: status.audioOnly,
+      event: status.event,
+    );
+    return status.projectId;
+  }
+
   Future<void> start(Project project, ExportOptions options) async {
     if (state?.active ?? false) return;
     final doc = project.doc;
@@ -112,6 +125,8 @@ class ExportController extends Notifier<ExportJob?> {
           .startExport(
             ExportRequest(
               jobId: id,
+              projectId: project.id,
+              title: project.name,
               plan: MediaEngine.plan(doc, shortSide: options.shortSide),
               fileName:
                   '${safeFileName(project.name)}'
@@ -169,7 +184,9 @@ class ExportController extends Notifier<ExportJob?> {
   }
 
   void clear() {
-    if (!(state?.active ?? false)) state = null;
+    if (state == null || state!.active) return;
+    state = null;
+    unawaited(ref.read(mediaProvider).host.clearExport());
   }
 }
 

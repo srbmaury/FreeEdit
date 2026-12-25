@@ -71,6 +71,11 @@ class FakeHost extends MediaHost {
   Future<void> startExport(ExportRequest r) async => export = r;
   @override
   Future<void> cancelExport(String id) async {}
+  ExportStatus? status;
+  @override
+  Future<ExportStatus?> exportStatus() async => status;
+  @override
+  Future<void> clearExport() async => status = null;
   @override
   Future<int> freeBytes() async => free;
   @override
@@ -297,6 +302,35 @@ void main() {
     await tester.tap(find.text('Back to projects'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('Sort projects'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('an export that outlived the app is shown again', (tester) async {
+    final id = await seed();
+    host.status = ExportStatus(
+      projectId: id,
+      audioOnly: false,
+      event: ExportEvent(jobId: 'j', phase: ExportPhase.encoding, progress: .4),
+    );
+    await start(tester);
+    expect(find.text('40%'), findsOneWidget);
+    engine.onExport(
+      ExportEvent(
+        jobId: 'j',
+        phase: ExportPhase.done,
+        outputUri: 'content://out',
+        width: 1920,
+        height: 1080,
+        durationUs: 10000000,
+        sizeBytes: 5000000,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Saved to your phone'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Quick tools'), findsOneWidget);
+    expect(host.status, null);
     await finish(tester);
   });
 

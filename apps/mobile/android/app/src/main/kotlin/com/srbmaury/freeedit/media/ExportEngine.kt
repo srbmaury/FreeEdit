@@ -193,8 +193,14 @@ class ExportEngine(
         if (job === current) job = null
     }
 
-    fun release() {
-        job?.let { cancel(it.request.jobId) }
+    /** Stops the running export and reports it as failed. */
+    fun abort(code: String, message: String) {
+        val current = job ?: return
+        current.cancelled = true
+        val transformer = current.transformer ?: return // Saving stops at the next block.
+        transformer.cancel()
+        finish(current)
+        fail(current.request.jobId, code, message)
     }
 
     private fun failure(jobId: String, code: String, message: String) =

@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
-import android.view.WindowManager
 import com.srbmaury.freeedit.MediaPickers
 import io.flutter.embedding.engine.FlutterEngine
 import java.io.File
@@ -24,18 +23,19 @@ class MediaHostImpl(
     private val activity: Activity,
     private val pickers: MediaPickers,
     private val engine: FlutterEngine,
+    private val askToNotify: () -> Unit,
 ) : MediaHost {
     private val scope = MainScope()
     private val io = Executors.newFixedThreadPool(3)
     private val dispatcher = io.asCoroutineDispatcher()
     private val events = MediaEvents(engine.dartExecutor.binaryMessenger)
-    private val exporter = ExportEngine(activity.applicationContext, io) { event ->
-        val active = event.phase == ExportPhase.ENCODING || event.phase == ExportPhase.SAVING
-        val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        if (active) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
-        send { events.onExport(event) }
-    }
+    private val onExport: (ExportEvent) -> Unit = { send { events.onExport(it) } }
     private var preview: PreviewEngine? = null
+
+    init {
+        Exports.listener = onExport
+    }
+
     private val copies = File(activity.filesDir, "media")
 
     private suspend fun <T> background(work: () -> T): T = withContext(dispatcher) {
@@ -150,10 +150,15 @@ class MediaHostImpl(
 
     override fun startExport(request: ExportRequest) {
         preview?.suspend()
-        exporter.start(request)
+        askToNotify()
+        Exports.start(request)
     }
 
-    override fun cancelExport(jobId: String) = exporter.cancel(jobId)
+    override fun cancelExport(jobId: String) = Exports.cancel(jobId)
+
+    override fun exportStatus(): ExportStatus? = Exports.status
+
+    override fun clearExport() = Exports.clear()
 
     override fun share(uri: String, mimeType: String) {
         val parsed = Uri.parse(uri)
@@ -209,7 +214,8 @@ class MediaHostImpl(
 
     fun release() {
         scope.cancel()
-        exporter.release()
+        // The export goes on. A newer screen may already be listening to it.
+        if (Exports.listener === onExport) Exports.listener = null
         preview?.release()
         preview = null
         io.shutdown()

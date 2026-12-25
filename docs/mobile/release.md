@@ -8,6 +8,7 @@
 - [ ] AdMob app ID and ad units. Production IDs are never committed.
 - [ ] Consent message set up in AdMob.
 - [ ] App section in the privacy policy, plus Data Safety, content rating and ads declaration.
+- [ ] Foreground service declaration in Play Console: media processing (Android 15 and newer) and data sync (older versions), both for exporting a video the user started. Play asks for a short video of it.
 - [ ] `app-ads.txt` on the developer website.
 - [ ] Store description, feature graphic and support address.
 - [ ] Hackathon registration.
