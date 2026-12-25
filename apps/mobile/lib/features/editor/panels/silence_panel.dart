@@ -93,7 +93,12 @@ class _SilencePanelState extends ConsumerState<SilencePanel> {
 
     return ToolPanel(
       title: 'Silence removal',
-      hint: 'Review the quiet sections before removing them.',
+      // At the top, so it can be seen without scrolling.
+      hint: found.isEmpty
+          ? 'No quiet sections found. Background noise can hide pauses: '
+                'try a higher threshold.'
+          : '${found.length} found · '
+                '${timecode(saved, tenths: true)} will be removed',
       action: chosen.isEmpty
           ? 'Nothing selected'
           : 'Remove ${chosen.length} section${chosen.length == 1 ? '' : 's'}',
@@ -139,14 +144,6 @@ class _SilencePanelState extends ConsumerState<SilencePanel> {
             _minimum = v;
             _kept.clear();
           }),
-        ),
-        Text(
-          found.isEmpty
-              ? 'No quiet sections found. Background noise can hide pauses: '
-                    'try a higher threshold.'
-              : '${found.length} found · '
-                    '${timecode(saved, tenths: true)} will be removed',
-          style: context.text.bodyMedium,
         ),
         if (found.isNotEmpty)
           SizedBox(

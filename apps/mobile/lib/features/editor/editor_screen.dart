@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -20,9 +22,17 @@ import 'panels/text_panels.dart';
 import 'timeline_view.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
-  const EditorScreen({super.key, required this.projectId, this.tool});
+  const EditorScreen({
+    super.key,
+    required this.projectId,
+    this.tool,
+    this.narration,
+  });
   final String projectId;
   final Tool? tool;
+
+  /// Text written before the project was made, for [Tool.narration].
+  final String? narration;
 
   @override
   ConsumerState<EditorScreen> createState() => _EditorScreenState();
@@ -31,6 +41,7 @@ class EditorScreen extends ConsumerStatefulWidget {
 class _EditorScreenState extends ConsumerState<EditorScreen>
     with WidgetsBindingObserver {
   late Tool? _tool = widget.tool;
+  late String? _narrationText = widget.narration;
   TextItem? _text;
   Narration? _narration;
   Mark? _mark;
@@ -75,6 +86,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   void _close() {
     _editor.discardDraft();
     setState(() {
+      _narrationText = null;
       _tool = null;
       _text = null;
       _narration = null;
@@ -230,7 +242,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   Widget _controls(EditorState state, double height) {
     final timeline = TimelineView(
       projectId: widget.projectId,
-      compact: _tool != null,
+      tool: _tool,
       onText: (t) =>
           _open(t?.isCaption == true ? Tool.subtitles : Tool.text, text: t),
       onMark: (m) => _open(m.kind.hides ? Tool.hide : Tool.annotate, mark: m),
@@ -287,6 +299,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         id,
         key: ValueKey(_narration?.id),
         item: _narration,
+        text: _narrationText,
         onClose: _close,
       ),
       Tool.silence => SilencePanel(id, onClose: _close),
@@ -465,7 +478,7 @@ class _Transport extends ConsumerWidget {
           children: [
             Expanded(
               child: Text(
-                '${timecode(p.positionUs, tenths: true)} / '
+                '${timecode(math.min(p.positionUs, state.shown.durationUs), tenths: true)} / '
                 '${timecode(state.shown.durationUs, tenths: true)}',
                 style: style,
               ),

@@ -78,8 +78,11 @@ final routerProvider = Provider((ref) {
       GoRoute(
         path: '/editor/:id',
         parentNavigatorKey: root,
-        builder: (_, s) =>
-            EditorScreen(projectId: s.pathParameters['id']!, tool: tool(s)),
+        builder: (_, s) => EditorScreen(
+          projectId: s.pathParameters['id']!,
+          tool: tool(s),
+          narration: s.extra as String?,
+        ),
       ),
       GoRoute(
         path: '/export/:id',

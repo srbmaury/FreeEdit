@@ -359,6 +359,36 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('narration starts with the text, then asks for media', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.text('Tools'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'speech');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Narration'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'Hello there.');
+    // Going back from the picker keeps the text.
+    final files = host.picked;
+    host.picked = [];
+    await tester.tap(find.text('Choose a video'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hello there.'), findsOneWidget);
+    host.picked = files;
+    await tester.tap(find.text('Choose a video'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hello there.'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, false);
+    await tester.tap(find.text('Generate'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add to project'));
+    await tester.pumpAndSettle();
+    expect((await saved()).narrations.single.text, 'Hello there.');
+    await finish(tester);
+  });
+
   Future<void> openTool(WidgetTester tester, String tool) async {
     final id = await seed();
     await start(tester);
@@ -366,6 +396,47 @@ void main() {
         .go('/editor/$id?tool=$tool');
     await tester.pumpAndSettle();
   }
+
+  testWidgets('a tool has room however much is on the timeline', (
+    tester,
+  ) async {
+    final id = await seed();
+    final doc = (await saved()).copyWith(
+      texts: const [TextItem(id: 't', text: 'Hi', startUs: 0, endUs: 2000000)],
+      narrations: const [
+        Narration(
+          id: 'n',
+          uri: 'file:///n.wav',
+          text: 'Hello',
+          voice: 'a',
+          durationUs: 1000000,
+          startUs: 0,
+        ),
+      ],
+      marks: const [
+        Mark(id: 'h', kind: MarkKind.blur, startUs: 0, endUs: 2000000),
+        Mark(id: 'b', kind: MarkKind.box, startUs: 0, endUs: 2000000),
+      ],
+    );
+    await repo.saveDoc(id, doc);
+    await start(tester);
+    // A common phone size, smaller than the one the other tests use.
+    tester.view.devicePixelRatio = 3;
+    final router = GoRouter.of(tester.element(find.byType(Scaffold).first));
+    for (final (tool, choice) in [
+      ('hide', 'Pixels'),
+      ('annotate', 'Arrow'),
+      ('noise', 'Strong'),
+      ('filters', 'Warm'),
+    ]) {
+      router.go('/home');
+      await tester.pumpAndSettle();
+      router.go('/editor/$id?tool=$tool');
+      await tester.pumpAndSettle();
+      expect(find.text(choice).hitTestable(), findsOneWidget, reason: tool);
+    }
+    await finish(tester);
+  });
 
   testWidgets('an area is hidden, moved, resized and undone', (tester) async {
     await openTool(tester, 'hide');
