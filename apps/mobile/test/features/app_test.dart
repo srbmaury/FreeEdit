@@ -57,7 +57,12 @@ class FakeHost extends MediaHost {
   @override
   Future<bool> canRead(String uri) async => !lost.contains(uri);
   @override
-  Future<List<String>> thumbnails(String u, List<int> t, int h) async => [''];
+  Future<List<String>> thumbnails(String u, List<int> t, int h) async {
+    if (h > 1000) posters.add(u);
+    return [''];
+  }
+
+  final posters = <String>[];
   @override
   Future<Float64List> loudness(String uri, int windowUs) async =>
       Float64List.fromList([
@@ -780,6 +785,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Export'));
     await tester.pumpAndSettle();
+    expect(host.posters, [isNot('content://out')]);
     await tester.tap(find.text('Export video'));
     await tester.pump();
     await tester.pump();
@@ -823,6 +829,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Saved to your phone'), findsOneWidget);
+    expect(host.posters.last, 'content://out');
     // An ad may only appear below the buttons, once the file is saved.
     expect(slot, findsOneWidget);
     expect(

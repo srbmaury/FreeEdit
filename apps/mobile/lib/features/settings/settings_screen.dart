@@ -75,6 +75,7 @@ class SettingsScreen extends ConsumerWidget {
                       await ref.read(mediaProvider).host.clearCache();
                       ref
                         ..invalidate(thumbProvider)
+                        ..invalidate(posterProvider)
                         ..invalidate(loudnessProvider)
                         ..invalidate(_storageProvider);
                       if (context.mounted) {

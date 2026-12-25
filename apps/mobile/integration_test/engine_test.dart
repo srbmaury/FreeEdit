@@ -5,6 +5,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/painting.dart' show decodeImageFromList;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:freeedit/domain/project.dart';
@@ -132,6 +133,12 @@ void main() {
   testWidgets('makes thumbnails', (_) async {
     final paths = await host.thumbnails(file('talk.mp4'), [0, 4 * s], 96);
     expect(paths.where((p) => p.isNotEmpty), hasLength(2));
+  });
+
+  testWidgets('makes a picture sharp enough to fill a page', (_) async {
+    final path = (await host.thumbnails(file('talk.mp4'), [0], 1280)).single;
+    final image = await decodeImageFromList(File(path).readAsBytesSync());
+    expect(image.height, greaterThanOrEqualTo(360));
   });
 
   testWidgets('exports a trim', (_) async {

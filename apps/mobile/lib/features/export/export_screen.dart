@@ -111,9 +111,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
           if (doc.hasVideo)
             SizedBox(
               height: 160,
-              child: ThumbImage(
-                ref.watch(thumbProvider((uri: uri, timeUs: first.inUs))).value,
-              ),
+              child: _Poster(uri: uri, timeUs: first.inUs),
             ),
           const SizedBox(height: 16),
           if (doc.hasVideo) ...[
@@ -309,13 +307,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
                       child: SizedBox(
                         width: (e.width ?? 16).toDouble(),
                         height: (e.height ?? 9).toDouble(),
-                        child: ThumbImage(
-                          ref
-                              .watch(
-                                thumbProvider((uri: e.outputUri!, timeUs: 0)),
-                              )
-                              .value,
-                        ),
+                        child: _Poster(uri: e.outputUri!, timeUs: 0),
                       ),
                     ),
             ),
@@ -398,4 +390,20 @@ class _ClearOnLeave extends ConsumerWidget {
     },
     child: child,
   );
+}
+
+class _Poster extends ConsumerWidget {
+  const _Poster({required this.uri, required this.timeUs});
+
+  final String uri;
+  final int timeUs;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final frame = (uri: uri, timeUs: timeUs);
+    final small = ref.watch(thumbProvider(frame)).value;
+    final sharp = ref.watch(posterProvider(frame)).value;
+    // The small one is often ready already, and stays if no sharp one comes.
+    return ThumbImage(sharp == null || sharp.isEmpty ? small : sharp);
+  }
 }
