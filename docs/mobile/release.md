@@ -8,10 +8,11 @@
 - [ ] AdMob app ID and ad units. Production IDs are never committed.
 - [ ] Consent message set up in AdMob.
 - [ ] Native ad unit set to image ads only. The compact ad is too small for video, and Google's checker warns about it.
-- [ ] App section in the privacy policy, plus Data Safety, content rating and ads declaration.
+- [ ] Privacy policy published from [the draft](store/privacy-policy.md), and [the Play forms](store/play-console.md) checked and submitted.
+- [ ] Ad-free subscription `ad_free` created at ₹9 a month and tested with a licence tester. No real purchase has been tested yet.
 - [ ] Foreground service declaration in Play Console: media processing (Android 15 and newer) and data sync (older versions), both for exporting a video the user started. Play asks for a short video of it.
 - [ ] `app-ads.txt` on the developer website.
-- [ ] Store description, feature graphic and support address.
+- [ ] [Store listing](store/store-listing.md), feature graphic, screenshots and support address.
 - [ ] Hackathon registration.
 
 ### Only for the App Store
@@ -29,7 +30,8 @@
 
 ```
 flutter build appbundle --release -PadmobAppId=… \
-  --dart-define=ADMOB_NATIVE=… --dart-define=ADMOB_INTERSTITIAL=…
+  --dart-define=ADMOB_NATIVE=… --dart-define=ADMOB_INTERSTITIAL=… \
+  --dart-define=PRIVACY_URL=…
 ```
 
 ## Demo video (60–90 seconds)
