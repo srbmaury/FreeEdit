@@ -1,0 +1,288 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../app/providers.dart';
+import '../../domain/history.dart';
+import '../../domain/project.dart';
+import '../../domain/timeline.dart';
+import '../../services/media/media_engine.dart';
+
+@immutable
+class EditorState {
+  const EditorState({
+    this.loading = true,
+    this.error,
+    this.name = '',
+    this.doc = const EditDoc(),
+    this.draft,
+    this.selected = 0,
+    this.canUndo = false,
+    this.canRedo = false,
+    this.missing = const [],
+    this.textureId,
+  });
+
+  final bool loading;
+  final String? error;
+  final String name;
+
+  /// The saved edit, and the unsaved change an open tool is showing.
+  final EditDoc doc;
+  final EditDoc? draft;
+  final int selected;
+  final bool canUndo;
+  final bool canRedo;
+  final List<MediaSource> missing;
+  final int? textureId;
+
+  EditDoc get shown => draft ?? doc;
+  Clip get clip => shown.clips[selected];
+
+  EditorState copyWith({
+    bool? loading,
+    String? name,
+    EditDoc? doc,
+    EditDoc? Function()? draft,
+    int? selected,
+    bool? canUndo,
+    bool? canRedo,
+    List<MediaSource>? missing,
+    int? textureId,
+  }) => EditorState(
+    loading: loading ?? this.loading,
+    error: error,
+    name: name ?? this.name,
+    doc: doc ?? this.doc,
+    draft: draft == null ? this.draft : draft(),
+    selected: selected ?? this.selected,
+    canUndo: canUndo ?? this.canUndo,
+    canRedo: canRedo ?? this.canRedo,
+    missing: missing ?? this.missing,
+    textureId: textureId ?? this.textureId,
+  );
+}
+
+class EditorController extends Notifier<EditorState> {
+  EditorController(this.projectId);
+  final String projectId;
+
+  late History<EditDoc> _history;
+  late MediaEngine _media;
+  Future<void> _saving = Future.value();
+  Timer? _previewTimer;
+
+  /// Kept outside [state] because it changes on every frame.
+  final preview = ValueNotifier(
+    PreviewState(positionUs: 0, playing: false, buffering: false, ended: false),
+  );
+
+  @override
+  EditorState build() {
+    _media = ref.watch(mediaProvider);
+    final states = _media.previewStates.listen((s) => preview.value = s);
+    ref.onDispose(() {
+      states.cancel();
+      _previewTimer?.cancel();
+      unawaited(_media.host.releasePreview());
+      preview.dispose();
+    });
+    unawaited(_load());
+    return const EditorState();
+  }
+
+  Future<void> _load() async {
+    try {
+      final project = await ref.read(projectsRepoProvider).load(projectId);
+      if (!ref.mounted) return;
+      if (project == null) {
+        state = const EditorState(
+          loading: false,
+          error: 'This project no longer exists.',
+        );
+        return;
+      }
+      _history = History(project.doc);
+      final texture = await _media.host.createPreview();
+      if (!ref.mounted) return;
+      state = EditorState(
+        loading: false,
+        name: project.name,
+        doc: project.doc,
+        textureId: texture,
+      );
+      await checkMedia();
+    } catch (e) {
+      if (!ref.mounted) return;
+      state = EditorState(loading: false, error: MediaEngine.errorText(e));
+    }
+  }
+
+  /// Finds media that was moved or deleted, then shows the edit if all is well.
+  Future<void> checkMedia() async {
+    final missing = <MediaSource>[];
+    for (final s in state.doc.sources) {
+      if (!await _media.host.canRead(s.uri)) missing.add(s);
+    }
+    if (!ref.mounted) return;
+    state = state.copyWith(missing: missing);
+    if (missing.isEmpty) _show(state.shown);
+  }
+
+  void _show(EditDoc doc, {int? atUs}) {
+    if (state.missing.isNotEmpty) return;
+    final position = (atUs ?? preview.value.positionUs).clamp(
+      0,
+      doc.durationUs > 0 ? doc.durationUs - 1 : 0,
+    );
+    unawaited(_media.host.setPreview(MediaEngine.plan(doc), position));
+  }
+
+  void _save(EditDoc doc) {
+    final repo = ref.read(projectsRepoProvider);
+    // Writes are chained so an older edit can never land after a newer one.
+    _saving = _saving
+        .then((_) => repo.saveDoc(projectId, doc))
+        .catchError((Object e) => debugPrint('Autosave failed: $e'));
+  }
+
+  void _sync({int? atUs}) {
+    final doc = _history.present;
+    state = state.copyWith(
+      doc: doc,
+      draft: () => null,
+      selected: state.selected.clamp(0, doc.clips.length - 1),
+      canUndo: _history.canUndo,
+      canRedo: _history.canRedo,
+    );
+    _show(doc, atUs: atUs);
+    _save(doc);
+  }
+
+  /// Applies an edit as one undo step. Throws [EditException] if it is invalid.
+  void apply(EditDoc doc, {int? select, int? atUs}) {
+    _previewTimer?.cancel();
+    _history.push(doc);
+    if (select != null) {
+      state = state.copyWith(selected: select.clamp(0, doc.clips.length - 1));
+    }
+    _sync(atUs: atUs);
+  }
+
+  /// Shows a change while a tool is open, without saving it.
+  void tryOut(EditDoc doc) {
+    state = state.copyWith(draft: () => doc);
+    _previewTimer?.cancel();
+    _previewTimer = Timer(
+      const Duration(milliseconds: 150),
+      () => _show(state.shown),
+    );
+  }
+
+  void applyDraft() {
+    if (state.draft case final draft?) apply(draft);
+  }
+
+  void discardDraft() {
+    if (state.draft == null) return;
+    _previewTimer?.cancel();
+    state = state.copyWith(draft: () => null);
+    _show(state.doc);
+  }
+
+  void undo() {
+    _history.undo();
+    _sync();
+  }
+
+  void redo() {
+    _history.redo();
+    _sync();
+  }
+
+  void select(int index) => state = state.copyWith(selected: index);
+
+  void split() {
+    final at = preview.value.positionUs;
+    final index = state.doc.clipIndexAt(at);
+    apply(state.doc.splitAt(at), select: index + 1, atUs: at);
+  }
+
+  void deleteSelected() => apply(state.doc.deleteClip(state.selected));
+
+  Future<List<String>> addMedia() async {
+    final kind = state.doc.hasVideo ? PickKind.video : PickKind.audio;
+    final result = await _media.import(kind);
+    if (!ref.mounted || result.sources.isEmpty) return result.problems;
+    try {
+      apply(state.doc.addMedia(result.sources, ProjectId.next));
+    } on EditException catch (e) {
+      await _media.host.releaseUris([for (final s in result.sources) s.uri]);
+      return [...result.problems, e.message];
+    }
+    return result.problems;
+  }
+
+  /// Points the project at a new copy of a file it can no longer open.
+  Future<String?> relink(MediaSource source) async {
+    final kind = source.hasVideo ? PickKind.video : PickKind.audio;
+    final result = await _media.import(kind, multiple: false);
+    if (!ref.mounted) return null;
+    if (result.sources.isEmpty) return result.problems.firstOrNull;
+    final found = result.sources.first;
+    final sameLength =
+        (found.durationUs - source.durationUs).abs() <= 100000 &&
+        found.hasVideo == source.hasVideo;
+    if (!sameLength) {
+      await _media.host.releaseUris([found.uri]);
+      return 'That isn’t the same recording. Choose the file with length '
+          '${source.durationUs ~/ 1000000} seconds.';
+    }
+    final doc = state.doc.copyWith(
+      sources: [
+        for (final s in state.doc.sources)
+          s.id == source.id ? s.withUri(found.uri) : s,
+      ],
+    );
+    // Undoing back to the lost file would be useless, so history restarts.
+    _history = History(doc);
+    state = state.copyWith(doc: doc, canUndo: false, canRedo: false);
+    _save(doc);
+    await checkMedia();
+    return null;
+  }
+
+  Future<void> rename(String name) async {
+    await ref.read(projectsRepoProvider).rename(projectId, name);
+    if (ref.mounted) state = state.copyWith(name: name);
+  }
+
+  void play() => unawaited(_media.host.play());
+  void pause() => unawaited(_media.host.pause());
+
+  void seek(int us) {
+    final max = state.shown.durationUs;
+    final at = us.clamp(0, max > 0 ? max - 1 : 0);
+    final p = preview.value;
+    preview.value = PreviewState(
+      positionUs: at,
+      playing: p.playing,
+      buffering: p.buffering,
+      ended: false,
+      error: p.error,
+    );
+    unawaited(_media.host.seek(at));
+  }
+
+  Future<void> flush() => _saving;
+}
+
+abstract final class ProjectId {
+  static int _n = 0;
+  static String next() =>
+      '${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}-${_n++}';
+}
+
+final editorProvider = NotifierProvider.autoDispose
+    .family<EditorController, EditorState, String>(EditorController.new);

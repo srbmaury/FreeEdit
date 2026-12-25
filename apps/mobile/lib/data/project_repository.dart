@@ -1,0 +1,141 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+import 'package:uuid/uuid.dart';
+
+import '../domain/project.dart';
+import 'database.dart';
+
+/// A saved project. [doc] is null when the stored edit can't be read.
+class ProjectSummary {
+  const ProjectSummary({
+    required this.id,
+    required this.name,
+    required this.updatedAt,
+    required this.doc,
+  });
+  final String id;
+  final String name;
+  final DateTime updatedAt;
+  final EditDoc? doc;
+}
+
+class ProjectRepository {
+  ProjectRepository(this._db);
+  final AppDatabase _db;
+  static const _uuid = Uuid();
+
+  static String newId() => _uuid.v4();
+
+  static EditDoc? _tryDecode(String json) {
+    try {
+      return _decode(json);
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    }
+  }
+
+  static EditDoc _decode(String json) =>
+      EditDoc.fromJson((jsonDecode(json) as Map).cast<String, Object?>());
+
+  Stream<List<ProjectSummary>> watch() =>
+      (_db.select(
+        _db.projects,
+      )..orderBy([(p) => OrderingTerm.desc(p.updatedAt)])).watch().map(
+        (rows) => [
+          for (final r in rows)
+            ProjectSummary(
+              id: r.id,
+              name: r.name,
+              updatedAt: r.updatedAt,
+              doc: _tryDecode(r.doc),
+            ),
+        ],
+      );
+
+  Future<Project?> load(String id) async {
+    final row = await (_db.select(
+      _db.projects,
+    )..where((p) => p.id.equals(id))).getSingleOrNull();
+    if (row == null) return null;
+    return Project(
+      id: row.id,
+      name: row.name,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+      doc: _decode(row.doc),
+    );
+  }
+
+  Future<String> create(String name, EditDoc doc) async {
+    final id = newId();
+    final now = DateTime.now();
+    await _db
+        .into(_db.projects)
+        .insert(
+          ProjectsCompanion.insert(
+            id: id,
+            name: name,
+            createdAt: now,
+            updatedAt: now,
+            doc: jsonEncode(doc.toJson()),
+          ),
+        );
+    return id;
+  }
+
+  Future<void> saveDoc(String id, EditDoc doc) =>
+      (_db.update(_db.projects)..where((p) => p.id.equals(id))).write(
+        ProjectsCompanion(
+          doc: Value(jsonEncode(doc.toJson())),
+          updatedAt: Value(DateTime.now()),
+        ),
+      );
+
+  Future<void> rename(String id, String name) => (_db.update(
+    _db.projects,
+  )..where((p) => p.id.equals(id))).write(ProjectsCompanion(name: Value(name)));
+
+  Future<void> duplicate(String id) async {
+    final row = await (_db.select(
+      _db.projects,
+    )..where((p) => p.id.equals(id))).getSingle();
+    final now = DateTime.now();
+    await _db
+        .into(_db.projects)
+        .insert(
+          ProjectsCompanion.insert(
+            id: newId(),
+            name: '${row.name} copy',
+            createdAt: now,
+            updatedAt: now,
+            doc: row.doc,
+          ),
+        );
+  }
+
+  /// Deletes the project and returns the media no other project still uses.
+  Future<List<String>> delete(String id) => _db.transaction(() async {
+    final rows = await _db.select(_db.projects).get();
+    await (_db.delete(_db.projects)..where((p) => p.id.equals(id))).go();
+    // If any edit is unreadable its media is unknown, so nothing is released.
+    if (rows.any((r) => _tryDecode(r.doc) == null)) return const [];
+    Set<String> uris(Iterable<ProjectRow> list) => {
+      for (final r in list)
+        for (final s in _decode(r.doc).sources) s.uri,
+    };
+    return uris(rows.where((r) => r.id == id))
+        .difference(uris(rows.where((r) => r.id != id)))
+        .toList();
+  });
+
+  Future<Map<String, String>> settings() async => {
+    for (final r in await _db.select(_db.settings).get()) r.key: r.value,
+  };
+
+  Future<void> setSetting(String key, String value) => _db
+      .into(_db.settings)
+      .insertOnConflictUpdate(SettingsCompanion.insert(key: key, value: value));
+}

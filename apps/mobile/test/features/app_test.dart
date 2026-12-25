@@ -1,0 +1,425 @@
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart' hide Clip;
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:freeedit/app/app.dart';
+import 'package:freeedit/app/providers.dart';
+import 'package:freeedit/data/database.dart';
+import 'package:freeedit/data/project_repository.dart';
+import 'package:freeedit/domain/project.dart';
+import 'package:freeedit/domain/timeline.dart';
+import 'package:freeedit/features/export/export_controller.dart';
+import 'package:freeedit/features/projects/new_project.dart';
+import 'package:freeedit/features/tools/tool.dart';
+import 'package:freeedit/services/ads/ads.dart';
+import 'package:go_router/go_router.dart';
+import 'package:freeedit/services/media/media_api.g.dart';
+import 'package:freeedit/services/media/media_engine.dart';
+
+class FakeHost extends MediaHost {
+  List<PickedFile> picked = [PickedFile(uri: 'content://a', name: 'Trip.mp4')];
+  Set<String> unreadable = {};
+  Set<String> lost = {};
+  List<String> released = [];
+  EditPlan? plan;
+  ExportRequest? export;
+  int free = 1 << 40;
+
+  @override
+  Future<List<PickedFile>> pick(PickKind kind, bool multiple) async => picked;
+  @override
+  Future<ProbeResult> probe(String uri) async {
+    if (unreadable.contains(uri)) {
+      throw PlatformException(code: 'x', message: 'This can’t be opened.');
+    }
+    return ProbeResult(
+      name: 'Trip.mp4',
+      durationUs: 10000000,
+      width: 1920,
+      height: 1080,
+      hasVideo: true,
+      hasAudio: true,
+      sizeBytes: 5,
+    );
+  }
+
+  @override
+  Future<bool> canRead(String uri) async => !lost.contains(uri);
+  @override
+  Future<List<String>> thumbnails(String u, List<int> t, int h) async => [''];
+  @override
+  Future<Float64List> loudness(String uri, int windowUs) async =>
+      Float64List.fromList([
+        for (var i = 0; i < 500; i++) i >= 100 && i < 200 ? -70 : -10,
+      ]);
+  @override
+  Future<int> createPreview() async => 1;
+  @override
+  Future<void> setPreview(EditPlan p, int at) async => plan = p;
+  @override
+  Future<void> play() async {}
+  @override
+  Future<void> pause() async {}
+  @override
+  Future<void> seek(int us) async {}
+  @override
+  Future<void> releasePreview() async {}
+  @override
+  Future<void> startExport(ExportRequest r) async => export = r;
+  @override
+  Future<void> cancelExport(String id) async {}
+  @override
+  Future<int> freeBytes() async => free;
+  @override
+  Future<int> cacheBytes() async => 0;
+  @override
+  Future<void> releaseUris(List<String> uris) async => released.addAll(uris);
+}
+
+void main() {
+  late FakeHost host;
+  late MediaEngine engine;
+  late AppDatabase db;
+  late ProjectRepository repo;
+
+  setUp(() {
+    host = FakeHost();
+    engine = MediaEngine(host, listen: false);
+    db = AppDatabase(NativeDatabase.memory());
+    repo = ProjectRepository(db);
+  });
+
+  Future<void> start(WidgetTester tester, {bool onboarded = true}) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(db),
+          mediaProvider.overrideWithValue(engine),
+          adsProvider.overrideWithValue(null),
+          initialSettingsProvider.overrideWithValue(
+            AppSettings(onboarded: onboarded),
+          ),
+        ],
+        child: const FreeEditApp(),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> finish(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpAndSettle();
+    await db.close();
+  }
+
+  // Streams need real time, which widget tests don't have.
+  Future<EditDoc> saved() async {
+    final row = await db.select(db.projects).getSingle();
+    return (await repo.load(row.id))!.doc;
+  }
+
+  Future<String> seed() async {
+    const source = MediaSource(
+      id: 's',
+      uri: 'content://a',
+      name: 'Trip.mp4',
+      durationUs: 10000000,
+      width: 1920,
+      height: 1080,
+      hasVideo: true,
+      hasAudio: true,
+    );
+    return repo.create('Trip', const EditDoc().addMedia([source], () => 'c'));
+  }
+
+  testWidgets('welcome leads home once', (tester) async {
+    await start(tester, onboarded: false);
+    await tester.tap(find.text('Open FreeEdit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Quick tools'), findsOneWidget);
+    expect((await loadSettings(repo)).onboarded, true);
+    await finish(tester);
+  });
+
+  testWidgets('new project opens, splits, undoes and autosaves', (
+    tester,
+  ) async {
+    await start(tester);
+    await tester.tap(find.text('New project').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Trip'), findsOneWidget);
+    engine.onPreview(
+      PreviewState(
+        positionUs: 4000000,
+        playing: false,
+        buffering: false,
+        ended: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Split'));
+    await tester.pumpAndSettle();
+    expect((await saved()).clips.map((c) => c.durationUs), [4000000, 6000000]);
+    expect(host.plan!.clips, hasLength(2));
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect((await saved()).clips, hasLength(1));
+    await finish(tester);
+  });
+
+  testWidgets('splitting at the edge explains why it can’t', (tester) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Split'));
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('Move the playhead'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('a cancelled tool leaves the edit alone', (tester) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Speed'));
+    await tester.tap(find.text('Speed'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('2×'));
+    await tester.tap(find.text('2×'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.clips.single.speed, 2);
+    await tester.tap(find.byTooltip('Close Speed'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.clips.single.speed, 1);
+    expect((await saved()).clips.single.speed, 1);
+    await finish(tester);
+  });
+
+  testWidgets('silence removal cuts the chosen sections', (tester) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Silence'));
+    await tester.tap(find.text('Silence'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Remove 1 section'));
+    await tester.tap(find.text('Remove 1 section'));
+    await tester.pumpAndSettle();
+    final doc = await saved();
+    expect(doc.clips, hasLength(2));
+    expect(doc.durationUs, 10000000 - 1800000);
+    await finish(tester);
+  });
+
+  testWidgets('unreadable media is named and released', (tester) async {
+    host.unreadable = {'content://a'};
+    await start(tester);
+    await tester.tap(find.text('New project').first);
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      find.textContaining('Trip.mp4: This can’t be opened.'),
+      findsOneWidget,
+    );
+    expect(host.released, ['content://a']);
+    await finish(tester);
+  });
+
+  testWidgets('lost media can be found again', (tester) async {
+    await seed();
+    host.lost = {'content://a'};
+    host.picked = [PickedFile(uri: 'content://b', name: 'Trip.mp4')];
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    expect(find.text('Some media can’t be found'), findsOneWidget);
+    await tester.tap(find.text('Find'));
+    await tester.pumpAndSettle();
+    expect((await saved()).sources.single.uri, 'content://b');
+    expect(find.text('Split'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('export runs to success and failure is recoverable', (
+    tester,
+  ) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export video'));
+    await tester.pump();
+    await tester.pump();
+    final id = host.export!.jobId;
+    expect(host.export!.fileName, 'Trip.mp4');
+    engine.onExport(
+      ExportEvent(jobId: 'old', phase: ExportPhase.failed, message: 'no'),
+    );
+    engine.onExport(
+      ExportEvent(jobId: id, phase: ExportPhase.encoding, progress: .68),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('68%'), findsOneWidget);
+    engine.onExport(
+      ExportEvent(jobId: id, phase: ExportPhase.failed, message: 'Disk full.'),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Your project is safe'), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export video'));
+    await tester.pump();
+    await tester.pump();
+    engine.onExport(
+      ExportEvent(
+        jobId: host.export!.jobId,
+        phase: ExportPhase.done,
+        outputUri: 'content://out',
+        width: 1920,
+        height: 1080,
+        durationUs: 10000000,
+        sizeBytes: 5000000,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Saved to your phone'), findsOneWidget);
+    await tester.tap(find.text('Back to projects'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Sort projects'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('export is blocked when storage is short', (tester) async {
+    await seed();
+    host.free = 1000;
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Not enough storage'), findsOneWidget);
+    await tester.tap(find.text('Export video'));
+    expect(host.export, null);
+    await finish(tester);
+  });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('screens fit a small phone at text size $scale', (
+      tester,
+    ) async {
+      await seed();
+      await start(tester);
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpAndSettle();
+      for (final tab in ['Tools', 'Projects', 'Home']) {
+        await tester.tap(find.text(tab).last);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), null, reason: tab);
+      }
+      await tester.scrollUntilVisible(
+        find.text('Trip'),
+        100,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Trip'));
+      await tester.pumpAndSettle();
+      final problem = tester.takeException();
+      if (problem is FlutterError) debugPrint(problem.toStringDeep());
+      expect(problem, null, reason: 'editor');
+      await finish(tester);
+    });
+  }
+
+  for (final (size, scale, keyboard) in [
+    (const Size(320, 568), 1.0, 0.0),
+    (const Size(320, 568), 2.0, 0.0),
+    (const Size(360, 740), 1.0, 300.0),
+    (const Size(740, 360), 1.0, 0.0),
+    (const Size(1280, 800), 1.0, 0.0),
+  ]) {
+    testWidgets('every tool fits $size, text $scale, keyboard $keyboard', (
+      tester,
+    ) async {
+      final id = await seed();
+      await start(tester);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final router = GoRouter.of(tester.element(find.byType(Scaffold).first));
+      for (final tool in Tool.values) {
+        router.go(
+          tool.opensExport
+              ? '/export/$id?tool=${tool.name}'
+              : '/editor/$id?tool=${tool.name}',
+        );
+        await tester.pumpAndSettle();
+        final problem = tester.takeException();
+        if (problem is FlutterError) debugPrint(problem.toStringDeep());
+        expect(problem, null, reason: tool.name);
+        router.go('/home');
+        await tester.pumpAndSettle();
+      }
+      await finish(tester);
+    });
+  }
+
+  testWidgets('tap targets are labelled and large enough', (tester) async {
+    final handle = tester.ensureSemantics();
+    await seed();
+    await start(tester);
+    await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await expectLater(tester, meetsGuideline(textContrastGuideline));
+    handle.dispose();
+    await finish(tester);
+  });
+
+  test('deleting a project only releases media nobody else uses', () async {
+    final id = await seed();
+    await repo.duplicate(id);
+    expect(await repo.delete(id), isEmpty);
+    final copy = (await db.select(db.projects).get()).single;
+    expect(await repo.delete(copy.id), ['content://a']);
+    await db.close();
+  });
+
+  test('projects get a readable name', () {
+    final now = DateTime(2026, 12, 25);
+    expect(projectTitle('Trip.final.mp4', now), 'Trip.final');
+    expect(projectTitle('1000018', now), 'Project 25 Dec');
+    expect(projectTitle('1000018.mp4', now), 'Project 25 Dec');
+  });
+
+  test('file names are safe', () {
+    expect(safeFileName('a/b: "c"?'), 'a b c');
+    expect(safeFileName('...'), 'FreeEdit');
+    expect(safeFileName('यात्रा 🎬'), 'यात्रा 🎬');
+  });
+
+  test('full-screen ads are rare', () {
+    final p = InterstitialPolicy();
+    final t = DateTime(2027);
+    expect(p.allows(exports: 1, now: t), false);
+    expect(p.allows(exports: 2, now: t), true);
+    p.shown(t);
+    expect(p.allows(exports: 3, now: t.add(const Duration(minutes: 9))), false);
+    expect(p.allows(exports: 3, now: t.add(const Duration(minutes: 10))), true);
+  });
+}

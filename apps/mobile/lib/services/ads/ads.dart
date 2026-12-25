@@ -1,0 +1,215 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+
+import '../../design/theme.dart';
+
+/// Ad units. The defaults are Google's public test units; real ones are passed
+/// at build time with --dart-define, never committed.
+abstract final class AdUnits {
+  static const native = String.fromEnvironment(
+    'ADMOB_NATIVE',
+    defaultValue: 'ca-app-pub-3940256099942544/2247696110',
+  );
+  static const interstitial = String.fromEnvironment(
+    'ADMOB_INTERSTITIAL',
+    defaultValue: 'ca-app-pub-3940256099942544/1033173712',
+  );
+}
+
+/// The rules for full-screen ads: never before a user's second finished export,
+/// and at most one every ten minutes.
+class InterstitialPolicy {
+  InterstitialPolicy({this.minGap = const Duration(minutes: 10)});
+  final Duration minGap;
+  DateTime? _last;
+
+  bool allows({required int exports, required DateTime now}) =>
+      exports >= 2 && (_last == null || now.difference(_last!) >= minGap);
+
+  void shown(DateTime now) => _last = now;
+}
+
+/// Consent, loading and limits for every ad. The app works the same without it.
+class AdsService extends ChangeNotifier {
+  final _policy = InterstitialPolicy();
+  InterstitialAd? _interstitial;
+  bool _loading = false;
+  bool ready = false;
+  bool _started = false;
+
+  /// Asks for consent where the law requires it, then starts the ads SDK.
+  Future<void> start() async {
+    if (_started) return;
+    _started = true;
+    final done = Completer<void>();
+    ConsentInformation.instance.requestConsentInfoUpdate(
+      ConsentRequestParameters(),
+      () => unawaited(
+        ConsentForm.loadAndShowConsentFormIfRequired((_) => done.complete()),
+      ),
+      (_) => done.complete(),
+    );
+    await done.future;
+    await _enableIfAllowed();
+  }
+
+  Future<void> _enableIfAllowed() async {
+    if (!await ConsentInformation.instance.canRequestAds()) return;
+    await MobileAds.instance.initialize();
+    ready = true;
+    notifyListeners();
+  }
+
+  Future<bool> privacyOptionsRequired() async =>
+      await ConsentInformation.instance.getPrivacyOptionsRequirementStatus() ==
+      PrivacyOptionsRequirementStatus.required;
+
+  Future<void> showPrivacyOptions() async {
+    await ConsentForm.showPrivacyOptionsForm((_) {});
+    await _enableIfAllowed();
+  }
+
+  /// Called when an export finishes, so an ad is ready by the time they leave.
+  void prepareInterstitial(int exports) {
+    if (!ready ||
+        _loading ||
+        _interstitial != null ||
+        !_policy.allows(exports: exports, now: DateTime.now())) {
+      return;
+    }
+    _loading = true;
+    unawaited(
+      InterstitialAd.load(
+        adUnitId: AdUnits.interstitial,
+        request: const AdRequest(),
+        adLoadCallback: InterstitialAdLoadCallback(
+          onAdLoaded: (ad) {
+            _loading = false;
+            _interstitial = ad;
+          },
+          onAdFailedToLoad: (_) => _loading = false,
+        ),
+      ),
+    );
+  }
+
+  /// Shows a prepared ad after the user leaves a finished export. Never waits.
+  void maybeShowInterstitial(int exports) {
+    final ad = _interstitial;
+    final now = DateTime.now();
+    if (ad == null || !_policy.allows(exports: exports, now: now)) return;
+    _interstitial = null;
+    _policy.shown(now);
+    ad.fullScreenContentCallback = FullScreenContentCallback(
+      onAdDismissedFullScreenContent: (ad) => ad.dispose(),
+      onAdFailedToShowFullScreenContent: (ad, _) => ad.dispose(),
+    );
+    unawaited(ad.show());
+  }
+}
+
+/// Null in tests, where no ad may load.
+final adsProvider = Provider<AdsService?>((ref) {
+  final ads = AdsService();
+  ref.onDispose(ads.dispose);
+  return ads;
+});
+
+/// A labelled native ad for the project feeds. Takes no space until it loads.
+class NativeAdSlot extends StatelessWidget {
+  const NativeAdSlot({super.key});
+
+  // A loaded ad can't change colours, so each theme gets its own.
+  @override
+  Widget build(BuildContext context) =>
+      _NativeAd(key: ValueKey(Theme.of(context).brightness));
+}
+
+class _NativeAd extends ConsumerStatefulWidget {
+  const _NativeAd({super.key});
+  @override
+  ConsumerState<_NativeAd> createState() => _NativeAdState();
+}
+
+class _NativeAdState extends ConsumerState<_NativeAd> {
+  NativeAd? _ad;
+  bool _loaded = false;
+  late final AdsService? _ads = ref.read(adsProvider);
+
+  @override
+  void initState() {
+    super.initState();
+    _ads?.addListener(_load);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _load();
+  }
+
+  void _load() {
+    if (!mounted || _ad != null || _ads?.ready != true) return;
+    final c = context.fe;
+    NativeTemplateTextStyle style(Color color, [Color? background]) =>
+        NativeTemplateTextStyle(
+          textColor: color,
+          backgroundColor: background,
+          size: 14,
+        );
+    _ad = NativeAd(
+      adUnitId: AdUnits.native,
+      request: const AdRequest(),
+      nativeTemplateStyle: NativeTemplateStyle(
+        templateType: TemplateType.small,
+        mainBackgroundColor: c.surface,
+        cornerRadius: 6,
+        callToActionTextStyle: style(Colors.white, c.primary),
+        primaryTextStyle: style(c.text),
+        secondaryTextStyle: style(c.muted),
+        tertiaryTextStyle: style(c.muted),
+      ),
+      listener: NativeAdListener(
+        onAdLoaded: (_) {
+          if (mounted) setState(() => _loaded = true);
+        },
+        onAdFailedToLoad: (ad, _) {
+          ad.dispose();
+          _ad = null;
+        },
+      ),
+    );
+    unawaited(_ad!.load());
+  }
+
+  @override
+  void dispose() {
+    _ads?.removeListener(_load);
+    _ad?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_loaded) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 16),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        border: Border.all(color: context.fe.border),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('ADVERTISEMENT', style: context.text.bodySmall),
+          const SizedBox(height: 8),
+          SizedBox(height: 100, child: AdWidget(ad: _ad!)),
+        ],
+      ),
+    );
+  }
+}

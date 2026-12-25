@@ -1,0 +1,42 @@
+import 'package:flutter/material.dart';
+
+/// Every tool that really works. A tool is listed only once its processing is
+/// implemented, so nothing in the app is a placeholder.
+enum Tool {
+  trim('Trim', 'Set the start and end', Icons.content_cut, 'Video'),
+  merge('Merge', 'Join and reorder clips', Icons.playlist_add, 'Video'),
+  crop('Crop', 'Change the shape', Icons.crop, 'Video'),
+  speed('Speed', '0.25× to 4×', Icons.speed, 'Video'),
+  text('Text', 'Add titles', Icons.title, 'Video'),
+  subtitles(
+    'Subtitles',
+    'Import or edit captions',
+    Icons.subtitles_outlined,
+    'Video',
+  ),
+  filters('Filters', 'Warm, cool or mono', Icons.tune, 'Video'),
+  compress('Compress', 'Make a smaller file', Icons.compress, 'Video'),
+  silence('Silence removal', 'Cut quiet sections', Icons.graphic_eq, 'Audio'),
+  volume(
+    'Volume',
+    'Louder, quieter or mute',
+    Icons.volume_up_outlined,
+    'Audio',
+  ),
+  extractAudio(
+    'Extract audio',
+    'Save only the sound',
+    Icons.music_note_outlined,
+    'Audio',
+  );
+
+  const Tool(this.label, this.hint, this.icon, this.group);
+  final String label;
+  final String hint;
+  final IconData icon;
+  final String group;
+
+  static const quick = [trim, silence, merge, subtitles, crop, speed];
+
+  bool get opensExport => this == compress || this == extractAudio;
+}

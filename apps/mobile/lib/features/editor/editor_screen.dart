@@ -1,0 +1,482 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/providers.dart';
+import '../../design/theme.dart';
+import '../../design/widgets.dart';
+import '../../domain/format.dart';
+import '../../domain/project.dart';
+import '../../domain/timeline.dart';
+import '../../services/analytics.dart';
+import '../projects/project_tile.dart';
+import '../tools/tool.dart';
+import 'editor_controller.dart';
+import 'panels/clip_panels.dart';
+import 'panels/silence_panel.dart';
+import 'panels/text_panels.dart';
+import 'timeline_view.dart';
+
+class EditorScreen extends ConsumerStatefulWidget {
+  const EditorScreen({super.key, required this.projectId, this.tool});
+  final String projectId;
+  final Tool? tool;
+
+  @override
+  ConsumerState<EditorScreen> createState() => _EditorScreenState();
+}
+
+class _EditorScreenState extends ConsumerState<EditorScreen>
+    with WidgetsBindingObserver {
+  late Tool? _tool = widget.tool;
+  TextItem? _text;
+
+  EditorController get _editor =>
+      ref.read(editorProvider(widget.projectId).notifier);
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) _editor.pause();
+    if (state == AppLifecycleState.resumed &&
+        ref.read(editorProvider(widget.projectId)).missing.isNotEmpty) {
+      _editor.checkMedia();
+    }
+  }
+
+  void _open(Tool tool, {TextItem? text}) {
+    _editor
+      ..pause()
+      ..discardDraft();
+    ref.read(analyticsProvider).log(AppEvent.toolUsed, {'tool': tool.name});
+    setState(() {
+      _tool = tool;
+      _text = text;
+    });
+  }
+
+  void _close() {
+    _editor.discardDraft();
+    setState(() {
+      _tool = null;
+      _text = null;
+    });
+  }
+
+  void _try(VoidCallback action) {
+    try {
+      action();
+    } on EditException catch (e) {
+      showMessage(context, e.message);
+    }
+  }
+
+  void _delete() => _try(() {
+    _editor.deleteSelected();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          margin: kMessageMargin,
+          persist: false,
+          content: const Text('Clip deleted'),
+          action: SnackBarAction(label: 'Undo', onPressed: _editor.undo),
+        ),
+      );
+  });
+
+  Future<void> _export() async {
+    _editor.pause();
+    await _editor.flush();
+    if (!mounted) return;
+    await context.push('/export/${widget.projectId}');
+    if (mounted) await _editor.checkMedia();
+  }
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    // Colours are judged against a neutral dark frame, whatever the app theme.
+    data: feTheme(Brightness.dark),
+    child: Builder(builder: _build),
+  );
+
+  Widget _build(BuildContext context) {
+    final state = ref.watch(editorProvider(widget.projectId));
+    final ready =
+        !state.loading && state.error == null && state.missing.isEmpty;
+    return PopScope(
+      canPop: _tool == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _close();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          leading: IconButton(
+            tooltip: 'Back',
+            onPressed: () => Navigator.maybePop(context),
+            icon: const Icon(Icons.arrow_back),
+          ),
+          titleSpacing: 0,
+          centerTitle: false,
+          title: InkWell(
+            onTap: ready
+                ? () async {
+                    final name = await askName(context, state.name);
+                    if (name != null) await _editor.rename(name);
+                  }
+                : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                state.name,
+                style: context.text.titleMedium,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+          actions: [
+            IconButton(
+              tooltip: 'Undo',
+              onPressed: ready && state.canUndo && _tool == null
+                  ? _editor.undo
+                  : null,
+              icon: const Icon(Icons.undo),
+            ),
+            IconButton(
+              tooltip: 'Redo',
+              onPressed: ready && state.canRedo && _tool == null
+                  ? _editor.redo
+                  : null,
+              icon: const Icon(Icons.redo),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: FilledButton(
+                onPressed: ready && _tool == null ? _export : null,
+                child: const Text('Export'),
+              ),
+            ),
+          ],
+        ),
+        body: SafeArea(
+          child: state.loading
+              ? const Center(child: CircularProgressIndicator())
+              : state.error != null
+              ? StateMessage(
+                  icon: Icons.error_outline,
+                  error: true,
+                  title: 'This project can’t be opened',
+                  body: state.error,
+                )
+              : state.missing.isNotEmpty
+              ? _Missing(state: state, editor: _editor)
+              : LayoutBuilder(
+                  builder: (context, box) {
+                    final wide = box.maxWidth > box.maxHeight * 1.2;
+                    // The preview keeps at least a third of the height.
+                    final height = box.maxHeight * (wide ? 1 : .66);
+                    final controls = ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: height),
+                      child: _controls(state, height),
+                    );
+                    return wide
+                        ? Row(
+                            children: [
+                              Expanded(child: _stage(state)),
+                              Expanded(child: controls),
+                            ],
+                          )
+                        : Column(
+                            children: [
+                              Expanded(child: _stage(state)),
+                              controls,
+                            ],
+                          );
+                  },
+                ),
+        ),
+      ),
+    );
+  }
+
+  Widget _stage(EditorState state) => Column(
+    children: [
+      Expanded(
+        child: _Stage(projectId: widget.projectId, moving: _tool == Tool.text),
+      ),
+      _Transport(projectId: widget.projectId),
+    ],
+  );
+
+  Widget _controls(EditorState state, double height) {
+    final timeline = TimelineView(
+      projectId: widget.projectId,
+      compact: _tool != null,
+      onText: (t) =>
+          _open(t?.isCaption == true ? Tool.subtitles : Tool.text, text: t),
+    );
+    if (_tool == null) {
+      return SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [timeline, _toolbar(state)],
+        ),
+      );
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        // Little is left when the keyboard is open or the phone is sideways.
+        if (height > 380) timeline,
+        Flexible(child: _panel(_tool!)),
+      ],
+    );
+  }
+
+  Widget _panel(Tool tool) {
+    final id = widget.projectId;
+    return switch (tool) {
+      Tool.trim => TrimPanel(id, onClose: _close),
+      Tool.merge => MergePanel(id, onClose: _close),
+      Tool.crop => CropPanel(id, onClose: _close),
+      Tool.speed => SpeedPanel(id, onClose: _close),
+      Tool.volume => VolumePanel(id, onClose: _close),
+      Tool.filters => FilterPanel(id, onClose: _close),
+      Tool.text => TextPanel(
+        id,
+        key: ValueKey(_text?.id),
+        item: _text,
+        onClose: _close,
+      ),
+      Tool.subtitles => SubtitlesPanel(id, onClose: _close),
+      Tool.silence => SilencePanel(id, onClose: _close),
+      Tool.compress || Tool.extractAudio => const SizedBox.shrink(),
+    };
+  }
+
+  Widget _toolbar(EditorState state) {
+    final video = state.doc.hasVideo;
+    final audio = state.doc.source(state.clip).hasAudio;
+    Widget button(IconData icon, String label, VoidCallback? onTap) =>
+        Semantics(
+          button: true,
+          enabled: onTap != null,
+          child: InkWell(
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 72, minHeight: 60),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icon,
+                      size: 22,
+                      color: onTap == null ? context.fe.border : null,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      label,
+                      style: context.text.labelSmall?.copyWith(
+                        color: onTap == null
+                            ? FeColors.dark.muted.withValues(alpha: .6)
+                            : FeColors.dark.text,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+    Widget tool(Tool t, {bool enabled = true, String? label}) =>
+        button(t.icon, label ?? t.label, enabled ? () => _open(t) : null);
+    return SizedBox(
+      width: double.infinity,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            button(Icons.splitscreen, 'Split', () => _try(_editor.split)),
+            tool(Tool.trim),
+            button(
+              Icons.delete_outline,
+              'Delete',
+              state.doc.clips.length > 1 ? _delete : null,
+            ),
+            tool(Tool.volume, enabled: audio),
+            tool(Tool.text, enabled: video),
+            tool(Tool.speed),
+            tool(Tool.crop, enabled: video),
+            tool(Tool.merge, label: 'Clips'),
+            tool(Tool.silence, enabled: audio, label: 'Silence'),
+            tool(Tool.subtitles, enabled: video),
+            tool(Tool.filters, enabled: video),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Stage extends ConsumerWidget {
+  const _Stage({required this.projectId, required this.moving});
+  final String projectId;
+
+  /// Whether dragging moves the text being edited.
+  final bool moving;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(editorProvider(projectId));
+    final editor = ref.read(editorProvider(projectId).notifier);
+    final canvas = state.shown.canvas;
+    final Widget picture = !state.shown.hasVideo
+        ? const Center(
+            child: Icon(Icons.graphic_eq, size: 72, color: FeColors.audioWave),
+          )
+        : Center(
+            child: AspectRatio(
+              aspectRatio: canvas.width / canvas.height,
+              child: LayoutBuilder(
+                builder: (context, box) => GestureDetector(
+                  onPanUpdate: moving
+                      ? (d) => ref
+                            .read(textDragProvider.notifier)
+                            .move(
+                              d.delta.dx / box.maxWidth,
+                              d.delta.dy / box.maxHeight,
+                            )
+                      : null,
+                  child: Semantics(
+                    label: 'Video preview',
+                    image: true,
+                    child: Texture(textureId: state.textureId!),
+                  ),
+                ),
+              ),
+            ),
+          );
+    return ColoredBox(
+      color: Colors.black,
+      child: ValueListenableBuilder(
+        valueListenable: editor.preview,
+        child: picture,
+        builder: (context, p, child) => Stack(
+          fit: StackFit.expand,
+          children: [
+            child!,
+            if (p.error != null)
+              ColoredBox(
+                color: Colors.black,
+                child: StateMessage(
+                  icon: Icons.error_outline,
+                  error: true,
+                  title: 'Preview unavailable',
+                  body: p.error,
+                  action: OutlinedButton(
+                    onPressed: editor.checkMedia,
+                    child: const Text('Try again'),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Transport extends ConsumerWidget {
+  const _Transport({required this.projectId});
+  final String projectId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(editorProvider(projectId));
+    final editor = ref.read(editorProvider(projectId).notifier);
+    final style = timecodeStyle.copyWith(color: context.fe.muted);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: ValueListenableBuilder(
+        valueListenable: editor.preview,
+        builder: (context, p, _) => Row(
+          children: [
+            Expanded(
+              child: Text(
+                '${timecode(p.positionUs, tenths: true)} / '
+                '${timecode(state.shown.durationUs, tenths: true)}',
+                style: style,
+              ),
+            ),
+            IconButton.filled(
+              tooltip: p.playing ? 'Pause' : 'Play',
+              style: IconButton.styleFrom(backgroundColor: context.fe.raised),
+              onPressed: p.playing ? editor.pause : editor.play,
+              icon: Icon(
+                p.playing ? Icons.pause : Icons.play_arrow,
+                color: context.fe.text,
+              ),
+            ),
+            Expanded(
+              child: Text(
+                state.shown.hasVideo ? state.shown.ratio.label : 'Audio',
+                textAlign: TextAlign.end,
+                style: style,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Missing extends StatelessWidget {
+  const _Missing({required this.state, required this.editor});
+  final EditorState state;
+  final EditorController editor;
+
+  @override
+  Widget build(BuildContext context) => ListView(
+    padding: const EdgeInsets.all(16),
+    children: [
+      Text('Some media can’t be found', style: context.text.titleLarge),
+      const SizedBox(height: 8),
+      Text(
+        'It may have been moved or deleted. Your edits are safe: choose each '
+        'file again to continue.',
+        style: context.text.bodyMedium?.copyWith(color: context.fe.muted),
+      ),
+      const SizedBox(height: 16),
+      for (final s in state.missing)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(s.name),
+          subtitle: Text(timecode(s.durationUs)),
+          trailing: OutlinedButton(
+            onPressed: () async {
+              final problem = await editor.relink(s);
+              if (problem != null && context.mounted) {
+                showMessage(context, problem);
+              }
+            },
+            child: const Text('Find'),
+          ),
+        ),
+    ],
+  );
+}

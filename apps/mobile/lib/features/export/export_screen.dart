@@ -1,0 +1,375 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../app/providers.dart';
+import '../../design/theme.dart';
+import '../../design/widgets.dart';
+import '../../domain/format.dart';
+import '../../domain/project.dart';
+import '../../services/ads/ads.dart';
+import '../../services/media/media_engine.dart';
+import '../tools/tool.dart';
+import 'export_controller.dart';
+
+final _projectProvider = FutureProvider.autoDispose.family<Project?, String>(
+  (ref, id) => ref.watch(projectsRepoProvider).load(id),
+  retry: (_, _) => null,
+);
+
+final _freeSpaceProvider = FutureProvider.autoDispose(
+  (ref) => ref.watch(mediaProvider).host.freeBytes(),
+);
+
+class ExportScreen extends ConsumerStatefulWidget {
+  const ExportScreen({super.key, required this.projectId, this.tool});
+  final String projectId;
+  final Tool? tool;
+
+  @override
+  ConsumerState<ExportScreen> createState() => _ExportScreenState();
+}
+
+class _ExportScreenState extends ConsumerState<ExportScreen> {
+  late ExportOptions _options = ExportOptions(
+    shortSide: ref.read(settingsProvider).exportShortSide,
+    quality: widget.tool == Tool.compress ? Quality.small : Quality.standard,
+    audioOnly: widget.tool == Tool.extractAudio,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    // A finished export from earlier shouldn't be shown again.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(exportProvider.notifier).clear();
+    });
+  }
+
+  void _leave() {
+    final exports = ref.read(settingsProvider).exports;
+    context.go('/projects');
+    ref.read(adsProvider)?.maybeShowInterstitial(exports);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final job = ref.watch(exportProvider);
+    final project = ref.watch(_projectProvider(widget.projectId));
+    final current = job?.projectId == widget.projectId ? job : null;
+    if (job != null && current == null && job.active) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Export')),
+        body: const StateMessage(
+          icon: Icons.hourglass_empty,
+          title: 'Another project is exporting',
+          body: 'Wait for it to finish, then export this one.',
+        ),
+      );
+    }
+    return switch (current?.event.phase) {
+      ExportPhase.encoding || ExportPhase.saving => _progress(current!),
+      ExportPhase.done => _success(current!, project.value),
+      ExportPhase.failed => _failure(current!),
+      _ => project.when(
+        loading: () =>
+            const Scaffold(body: Center(child: CircularProgressIndicator())),
+        error: (e, _) => _gone(MediaEngine.errorText(e)),
+        data: (p) =>
+            p == null ? _gone('This project no longer exists.') : _settings(p),
+      ),
+    };
+  }
+
+  Widget _gone(String message) => Scaffold(
+    appBar: AppBar(title: const Text('Export')),
+    body: StateMessage(icon: Icons.error_outline, error: true, title: message),
+  );
+
+  Widget _settings(Project project) {
+    final doc = project.doc;
+    final audioOnly = _options.audioOnly || !doc.hasVideo;
+    final options = _options.copyWith(audioOnly: audioOnly);
+    final source = math.min(doc.canvas.width, doc.canvas.height);
+    // Sizes above the source would only make a bigger, not a sharper, file.
+    final tooLarge = {
+      for (final s in const [1080, 2160])
+        if (source < s) s: 'Larger sizes need higher-resolution media.',
+    };
+    var short = options.shortSide;
+    if (tooLarge.containsKey(short)) {
+      short = tooLarge.containsKey(1080) ? 720 : 1080;
+    }
+    final chosen = options.copyWith(shortSide: short);
+    final size = chosen.estimatedBytes(doc);
+    final free = ref.watch(_freeSpaceProvider).value;
+    final fits = free == null || free > size * 2 + 50000000;
+    final canvas = doc.canvasFor(short);
+    final first = doc.clips.first;
+    final uri = doc.source(first).uri;
+    final silent = audioOnly && !doc.hasAudio;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Export')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          if (doc.hasVideo)
+            SizedBox(
+              height: 160,
+              child: ThumbImage(
+                ref.watch(thumbProvider((uri: uri, timeUs: first.inUs))).value,
+              ),
+            ),
+          const SizedBox(height: 16),
+          if (doc.hasVideo) ...[
+            ChoiceRow(
+              label: 'Save as',
+              options: const {false: 'Video (MP4)', true: 'Audio only (M4A)'},
+              value: audioOnly,
+              disabled: doc.hasAudio
+                  ? const {}
+                  : const {true: 'This project has no sound.'},
+              onChanged: (v) =>
+                  setState(() => _options = _options.copyWith(audioOnly: v)),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (!audioOnly) ...[
+            ChoiceRow(
+              label: 'Resolution',
+              options: const {720: '720p', 1080: '1080p', 2160: '4K'},
+              value: short,
+              disabled: tooLarge,
+              onChanged: (v) =>
+                  setState(() => _options = _options.copyWith(shortSide: v)),
+            ),
+            const SizedBox(height: 16),
+            ChoiceRow(
+              label: 'Frame rate, at most',
+              options: const {24: '24', 30: '30', 60: '60'},
+              value: _options.fps,
+              onChanged: (v) =>
+                  setState(() => _options = _options.copyWith(fps: v)),
+            ),
+            const SizedBox(height: 16),
+            ChoiceRow(
+              label: 'Quality',
+              options: {for (final q in Quality.values) q: q.label},
+              value: _options.quality,
+              onChanged: (v) =>
+                  setState(() => _options = _options.copyWith(quality: v)),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Text(
+            [
+              if (!audioOnly) '${canvas.width} × ${canvas.height}',
+              timecode(doc.durationUs),
+              'about ${fileSize(size)}',
+            ].join(' · '),
+            style: context.text.bodyMedium,
+          ),
+          Text(
+            audioOnly
+                ? 'Saved to Music/FreeEdit.'
+                : 'Saved to Movies/FreeEdit, without a watermark.',
+            style: context.text.bodySmall,
+          ),
+          if (silent)
+            Text(
+              'This project has no sound to save.',
+              style: TextStyle(color: context.fe.error),
+            ),
+          if (!fits)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Not enough storage: ${fileSize(free)} free. Choose a smaller '
+                'size or free up some space.',
+                style: TextStyle(color: context.fe.error),
+              ),
+            ),
+        ],
+      ),
+      bottomNavigationBar: BottomAction(
+        label: audioOnly ? 'Export audio' : 'Export video',
+        onPressed: fits && !silent
+            ? () => ref.read(exportProvider.notifier).start(project, chosen)
+            : null,
+      ),
+    );
+  }
+
+  Widget _progress(ExportJob job) {
+    final saving = job.event.phase == ExportPhase.saving;
+    final progress = saving ? null : job.event.progress;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) async {
+        if (popped) return;
+        final stop = await confirm(
+          context,
+          title: 'Stop this export?',
+          body: 'Your project is saved and you can export it again later.',
+          action: 'Stop',
+        );
+        if (stop) ref.read(exportProvider.notifier).cancel();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Exporting'),
+          automaticallyImplyLeading: false,
+        ),
+        body: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    saving
+                        ? 'Saving…'
+                        : progress == null
+                        ? 'Preparing…'
+                        : '${(progress * 100).round()}%',
+                    style: context.text.headlineSmall?.copyWith(
+                      fontSize: 40,
+                      color: context.fe.selected,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 24),
+                LinearProgressIndicator(value: progress, minHeight: 8),
+                const SizedBox(height: 16),
+                Text(
+                  'Keep FreeEdit open until this finishes.',
+                  style: context.text.bodyMedium?.copyWith(
+                    color: context.fe.muted,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                OutlinedButton(
+                  onPressed: ref.read(exportProvider.notifier).cancel,
+                  child: const Text('Cancel'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _success(ExportJob job, Project? project) {
+    final e = job.event;
+    final media = ref.read(mediaProvider).host;
+    Future<void> run(Future<void> Function() action) async {
+      try {
+        await action();
+      } catch (error) {
+        if (mounted) showMessage(context, MediaEngine.errorText(error));
+      }
+    }
+
+    return PopScope(
+      onPopInvokedWithResult: (popped, _) {
+        // Routes can pop during a build, when providers may not change.
+        if (popped) Future(ref.read(exportProvider.notifier).clear);
+      },
+      child: Scaffold(
+        appBar: AppBar(title: const Text('Export complete')),
+        body: ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Icon(
+              Icons.check_circle_outline,
+              size: 48,
+              color: context.fe.selected,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Saved to your phone',
+              textAlign: TextAlign.center,
+              style: context.text.titleMedium,
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 220,
+              child: job.audioOnly
+                  ? const ThumbImage(null, audio: true)
+                  : FittedBox(
+                      child: SizedBox(
+                        width: (e.width ?? 16).toDouble(),
+                        height: (e.height ?? 9).toDouble(),
+                        child: ThumbImage(
+                          ref
+                              .watch(
+                                thumbProvider((uri: e.outputUri!, timeUs: 0)),
+                              )
+                              .value,
+                        ),
+                      ),
+                    ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              [
+                if (!job.audioOnly) '${e.width} × ${e.height}',
+                timecode(e.durationUs ?? 0),
+                fileSize(e.sizeBytes ?? 0),
+              ].join(' · '),
+              textAlign: TextAlign.center,
+              style: context.text.bodySmall,
+            ),
+            const SizedBox(height: 24),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        run(() => media.open(e.outputUri!, job.mimeType)),
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('Play'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () =>
+                        run(() => media.share(e.outputUri!, job.mimeType)),
+                    icon: const Icon(Icons.share_outlined),
+                    label: const Text('Share'),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+        bottomNavigationBar: BottomAction(
+          label: 'Back to projects',
+          onPressed: _leave,
+        ),
+      ),
+    );
+  }
+
+  Widget _failure(ExportJob job) => Scaffold(
+    appBar: AppBar(title: const Text('Export')),
+    body: StateMessage(
+      icon: Icons.error_outline,
+      error: true,
+      title: 'The export didn’t finish',
+      body:
+          '${job.event.message ?? 'Something went wrong.'}\n'
+          'Your project is safe.',
+    ),
+    bottomNavigationBar: BottomAction(
+      label: 'Try again',
+      onPressed: ref.read(exportProvider.notifier).clear,
+    ),
+  );
+}
