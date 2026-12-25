@@ -46,6 +46,8 @@ class AdsService extends ChangeNotifier {
   bool _loading = false;
   bool ready = false;
   bool _started = false;
+  bool _disposed = false;
+  int _generation = 0;
 
   /// Asks for consent where the law requires it, then starts the ads SDK.
   Future<void> start() async {
@@ -55,17 +57,34 @@ class AdsService extends ChangeNotifier {
     ConsentInformation.instance.requestConsentInfoUpdate(
       ConsentRequestParameters(),
       () => unawaited(
-        ConsentForm.loadAndShowConsentFormIfRequired((_) => done.complete()),
+        ConsentForm.loadAndShowConsentFormIfRequired((_) { if (!done.isCompleted) done.complete(); }),
       ),
       (_) => done.complete(),
     );
-    await done.future;
-    await _enableIfAllowed();
+    try {
+      await done.future.timeout(const Duration(seconds: 30));
+      await _enableIfAllowed();
+    } catch (e) {
+      _started = false;
+      debugPrint('Ads initialization failed: $e');
+    }
   }
 
   Future<void> _enableIfAllowed() async {
-    if (!await ConsentInformation.instance.canRequestAds()) return;
+    if (_disposed) return;
+    final allowed = await ConsentInformation.instance.canRequestAds();
+    if (_disposed) return;
+    if (!allowed) {
+      _generation++;
+      ready = false;
+      _loading = false;
+      _interstitial?.dispose();
+      _interstitial = null;
+      notifyListeners();
+      return;
+    }
     await MobileAds.instance.initialize();
+    if (_disposed) return;
     ready = true;
     notifyListeners();
   }
@@ -88,23 +107,42 @@ class AdsService extends ChangeNotifier {
       return;
     }
     _loading = true;
+    final generation = _generation;
     unawaited(
       InterstitialAd.load(
         adUnitId: AdUnits.interstitial,
         request: const AdRequest(),
         adLoadCallback: InterstitialAdLoadCallback(
           onAdLoaded: (ad) {
+            if (_disposed || !ready || generation != _generation) {
+              ad.dispose();
+              return;
+            }
             _loading = false;
             _interstitial = ad;
           },
-          onAdFailedToLoad: (_) => _loading = false,
+          onAdFailedToLoad: (_) { if (generation == _generation) _loading = false; },
         ),
-      ),
+      ).catchError((Object e) {
+        if (generation == _generation) _loading = false;
+        debugPrint('Ad load failed: $e');
+      }),
     );
   }
 
   /// Shows a prepared ad after the user leaves a finished export. Never waits.
-  void maybeShowInterstitial(int exports) {
+  Future<void> maybeShowInterstitial(int exports) async {
+    if (_disposed || !ready) return;
+    try {
+      if (!await ConsentInformation.instance.canRequestAds()) {
+        await _enableIfAllowed();
+        return;
+      }
+    } catch (e) {
+      debugPrint('Ad consent check failed: $e');
+      return;
+    }
+    if (_disposed || !ready) return;
     final ad = _interstitial;
     final now = DateTime.now();
     if (ad == null || !_policy.allows(exports: exports, now: now)) return;
@@ -114,7 +152,21 @@ class AdsService extends ChangeNotifier {
       onAdDismissedFullScreenContent: (ad) => ad.dispose(),
       onAdFailedToShowFullScreenContent: (ad, _) => ad.dispose(),
     );
-    unawaited(ad.show());
+    try {
+      await ad.show();
+    } catch (e) {
+      await ad.dispose();
+      debugPrint('Ad display failed: $e');
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _generation++;
+    _interstitial?.dispose();
+    _interstitial = null;
+    super.dispose();
   }
 }
 
@@ -159,7 +211,14 @@ class _NativeAdState extends ConsumerState<_NativeAd> {
   }
 
   void _load() {
-    if (!mounted || _ad != null || _ads?.ready != true) return;
+    if (!mounted) return;
+    if (_ads?.ready != true) {
+      _ad?.dispose();
+      _ad = null;
+      if (_loaded) setState(() => _loaded = false);
+      return;
+    }
+    if (_ad != null) return;
     final c = context.fe;
     NativeTemplateTextStyle style(Color color, [Color? background]) =>
         NativeTemplateTextStyle(
@@ -181,7 +240,7 @@ class _NativeAdState extends ConsumerState<_NativeAd> {
       ),
       listener: NativeAdListener(
         onAdLoaded: (_) {
-          if (mounted) setState(() => _loaded = true);
+          if (mounted && _ads?.ready == true && _ad != null) setState(() => _loaded = true);
         },
         onAdFailedToLoad: (ad, _) {
           ad.dispose();
