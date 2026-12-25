@@ -57,29 +57,29 @@ class ExportEngine(
             fail(request.jobId, "storage", "There isn’t enough free storage for this export.")
             return
         }
-        val transformer = Transformer.Builder(context)
-            .setAudioMimeType(MimeTypes.AUDIO_AAC)
-            .apply { if (!request.audioOnly) setVideoMimeType(MimeTypes.VIDEO_H264) }
-            .setEncoderFactory(
-                DefaultEncoderFactory.Builder(context)
-                    .setRequestedVideoEncoderSettings(
-                        VideoEncoderSettings.Builder().setBitrate(request.videoBitrate.toInt()).build()
-                    )
-                    .build()
-            )
-            .addListener(object : Transformer.Listener {
-                override fun onCompleted(composition: Composition, result: ExportResult) = save(current)
-
-                override fun onError(composition: Composition, result: ExportResult, e: ExportException) {
-                    if (job !== current || current.cancelled) return
-                    finish(current)
-                    val (code, message) = describe(e)
-                    fail(request.jobId, code, message)
-                }
-            })
-            .build()
-        current.transformer = transformer
         try {
+            val transformer = Transformer.Builder(context)
+                .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                .apply { if (!request.audioOnly) setVideoMimeType(MimeTypes.VIDEO_H264) }
+                .setEncoderFactory(
+                    DefaultEncoderFactory.Builder(context)
+                        .setRequestedVideoEncoderSettings(
+                            VideoEncoderSettings.Builder().setBitrate(request.videoBitrate.toInt()).build()
+                        )
+                        .build()
+                )
+                .addListener(object : Transformer.Listener {
+                    override fun onCompleted(composition: Composition, result: ExportResult) = save(current)
+    
+                    override fun onError(composition: Composition, result: ExportResult, e: ExportException) {
+                        if (job !== current || current.cancelled) return
+                        finish(current)
+                        val (code, message) = describe(e)
+                        fail(request.jobId, code, message)
+                    }
+                })
+                .build()
+            current.transformer = transformer
             transformer.start(
                 PlanBuilder.build(context, request.plan, request.audioOnly, request.maxFps.toInt()),
                 current.file.path,
@@ -188,6 +188,10 @@ class ExportEngine(
                             out.write(buffer, 0, n)
                         }
                     }
+                }
+                if (cancelled()) {
+                    resolver.delete(uri, null, null)
+                    return null
                 }
                 resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
                 return uri
