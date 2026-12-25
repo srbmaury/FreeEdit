@@ -232,7 +232,8 @@ class _CropPanelState extends ConsumerState<CropPanel> with _Editing {
           label: 'Ratio',
           options: {for (final r in CanvasRatio.values) r: r.label},
           value: s.shown.ratio,
-          onChanged: (v) => editor.tryOut(s.shown.copyWith(ratio: v)),
+          onChanged: (v) =>
+              editor.tryOut(s.doc.withCanvas(ratio: v, fit: s.shown.fit)),
         ),
         ChoiceRow(
           label: 'When the shape is different',
@@ -241,7 +242,8 @@ class _CropPanelState extends ConsumerState<CropPanel> with _Editing {
             FitMode.fill: 'Fill, cut edges',
           },
           value: s.shown.fit,
-          onChanged: (v) => editor.tryOut(s.shown.copyWith(fit: v)),
+          onChanged: (v) =>
+              editor.tryOut(s.doc.withCanvas(ratio: s.shown.ratio, fit: v)),
         ),
       ],
     );

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.net.Uri
@@ -37,9 +38,13 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import kotlin.math.sin
 
 class ClipEnds(val composition: Composition, val fades: List<Fade>) {
     /** [offsetUs] is where this fade begins in [composition]. */
@@ -79,9 +84,7 @@ object PlanBuilder {
             )
         }
         val spoken = if (C.TRACK_TYPE_AUDIO in tracks) narrations(plan) else emptyList()
-        val overlays: List<Effect> =
-            if (video && plan.texts.isNotEmpty()) listOf(OverlayEffect(listOf(TextLayer(plan.texts))))
-            else emptyList()
+        val overlays = if (video) overlays(plan.texts, plan.marks) else emptyList()
         return Composition.Builder(sequences + spoken)
             .setEffects(Effects(emptyList(), overlays))
             .apply {
@@ -142,6 +145,13 @@ object PlanBuilder {
         return result
     }
 
+    /** Hidden areas first, so shapes and text stay readable on top of them. */
+    private fun overlays(texts: List<PlanText>, marks: List<PlanMark>): List<Effect> = buildList {
+        val (hidden, shapes) = marks.partition { it.kind in MaskEffect.KINDS }
+        if (hidden.isNotEmpty()) add(MaskEffect(hidden))
+        if (texts.isNotEmpty() || shapes.isNotEmpty()) add(OverlayEffect(listOf(DrawingLayer(texts, shapes))))
+    }
+
     /** Narration that overlaps needs a track each. */
     private fun narrations(plan: EditPlan): List<EditedMediaItemSequence> {
         val total = plan.clips.sumOf { it.lengthUs - it.fadeUs }
@@ -181,6 +191,7 @@ object PlanBuilder {
         val fades = mutableListOf<ClipEnds.Fade>()
         val items = mutableListOf<EditedMediaItem>()
         val texts = mutableListOf<PlanText>()
+        val marks = mutableListOf<PlanMark>()
         var end = 0L
         var offset = 0L
         plan.clips.forEachIndexed { i, clip ->
@@ -196,13 +207,21 @@ object PlanBuilder {
                     endUs = minOf(it.endUs, end) - start + offset,
                 )
             }
+            // Masks cover the whole fade even if they only touch part of it.
+            plan.marks.filter { it.startUs < end + MaskEffect.MARGIN_US && it.endUs > start - MaskEffect.MARGIN_US }
+                .mapTo(marks) {
+                    val hides = it.kind in MaskEffect.KINDS
+                    it.copy(
+                        startUs = (if (hides) start else maxOf(it.startUs, start)) - start + offset,
+                        endUs = (if (hides) end else minOf(it.endUs, end)) - start + offset,
+                    )
+                }
             fades += ClipEnds.Fade(start, fade, offset)
             offset += fade
         }
         val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO)).addItems(items).build()
-        val overlays: List<Effect> = if (texts.isEmpty()) emptyList() else listOf(OverlayEffect(listOf(TextLayer(texts))))
         val composition = Composition.Builder(sequence)
-            .setEffects(Effects(emptyList(), overlays))
+            .setEffects(Effects(emptyList(), overlays(texts, marks)))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
         return ClipEnds(composition, fades)
@@ -352,13 +371,13 @@ object PlanBuilder {
 }
 
 /**
- * Draws every visible text on one canvas-sized bitmap, so any number of captions
+ * Draws every visible shape and text on one canvas-sized bitmap, so any number of them
  * needs a single GPU texture. It is redrawn only when the visible set changes.
  */
 @OptIn(UnstableApi::class)
-private class TextLayer(private val texts: List<PlanText>) : BitmapOverlay() {
+private class DrawingLayer(private val texts: List<PlanText>, private val shapes: List<PlanMark>) : BitmapOverlay() {
     private var size = Size(1, 1)
-    private var shown: List<PlanText>? = null
+    private var shown: Pair<List<PlanMark>, List<PlanText>>? = null
     private var bitmap: Bitmap? = null
 
     override fun configure(videoSize: Size) {
@@ -370,16 +389,88 @@ private class TextLayer(private val texts: List<PlanText>) : BitmapOverlay() {
     }
 
     override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        val visible = texts.filter { presentationTimeUs >= it.startUs && presentationTimeUs < it.endUs }
+        fun now(startUs: Long, endUs: Long) = presentationTimeUs in startUs until endUs
+        val visible = shapes.filter { now(it.startUs, it.endUs) } to texts.filter { now(it.startUs, it.endUs) }
         val current = bitmap
         if (current != null && visible == shown) return current
         // BitmapOverlay re-uploads when it receives a different bitmap.
         val next = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(next)
-        visible.forEach { draw(canvas, it) }
+        // Spotlights darken what is around them, so they go under the other shapes.
+        visible.first.sortedBy { it.kind != "spotlight" }.forEach { draw(canvas, it) }
+        visible.second.forEach { draw(canvas, it) }
+        if (visible.first.isNotEmpty() || visible.second.isNotEmpty()) straighten(next)
         bitmap = next
         shown = visible
         return next
+    }
+
+    /**
+     * Android multiplies colours by their opacity, and Media3 does it again when
+     * blending. Undoing the first keeps see-through colours from going dark.
+     */
+    private fun straighten(bitmap: Bitmap) {
+        val rows = min(64, bitmap.height)
+        val pixels = IntArray(bitmap.width * rows)
+        for (y in 0 until bitmap.height step rows) {
+            val count = min(rows, bitmap.height - y)
+            bitmap.isPremultiplied = true
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, count)
+            bitmap.isPremultiplied = false
+            bitmap.setPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, count)
+        }
+    }
+
+    private fun draw(canvas: Canvas, m: PlanMark) {
+        val w = (m.w * size.width).toFloat()
+        val h = (m.h * size.height).toFloat()
+        val cx = (m.x * size.width).toFloat()
+        val cy = (m.y * size.height).toFloat()
+        val box = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
+        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = m.color.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = min(size.width, size.height) * .012f
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        when (m.kind) {
+            "box" -> canvas.drawRect(box, line)
+            "circle" -> canvas.drawOval(box, line)
+            "highlight" -> canvas.drawRect(box, Paint().apply {
+                color = m.color.toInt()
+                alpha = 90
+            })
+            "spotlight" -> canvas.drawPath(
+                Path().apply {
+                    fillType = Path.FillType.EVEN_ODD
+                    addRect(0f, 0f, size.width.toFloat(), size.height.toFloat(), Path.Direction.CW)
+                    addOval(box, Path.Direction.CW)
+                },
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(140, 0, 0, 0) },
+            )
+            "arrow" -> {
+                val sx = if (m.left) -1 else 1
+                val sy = if (m.down) 1 else -1
+                val tipX = cx + sx * w / 2
+                val tipY = cy + sy * h / 2
+                val tailX = cx - sx * w / 2
+                val tailY = cy - sy * h / 2
+                val length = hypot(tipX - tailX, tipY - tailY)
+                val head = min(length * .4f, line.strokeWidth * 5)
+                val angle = atan2(tipY - tailY, tipX - tailX)
+                val path = Path().apply {
+                    moveTo(tailX, tailY)
+                    lineTo(tipX, tipY)
+                    for (side in listOf(-1, 1)) {
+                        moveTo(tipX, tipY)
+                        lineTo(tipX - head * cos(angle + side * .55f), tipY - head * sin(angle + side * .55f))
+                    }
+                }
+                canvas.drawPath(path, line)
+            }
+            else -> error("Unknown shape ${m.kind}")
+        }
     }
 
     private fun draw(canvas: Canvas, item: PlanText) {

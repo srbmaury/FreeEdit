@@ -21,7 +21,8 @@ class TextDrag extends Notifier<Offset> {
 
 final textDragProvider = NotifierProvider<TextDrag, Offset>(TextDrag.new);
 
-const _colors = {
+/// Colours for text and shapes.
+const kMarkColors = {
   0xFFFFFFFF: 'White',
   0xFF171717: 'Black',
   0xFFFACC15: 'Yellow',
@@ -144,7 +145,7 @@ class _TextPanelState extends ConsumerState<TextPanel> {
         ),
         ChoiceRow(
           label: 'Color',
-          options: _colors,
+          options: kMarkColors,
           value: _item.color,
           onChanged: (v) => _set(_item.copyWith(color: v)),
         ),

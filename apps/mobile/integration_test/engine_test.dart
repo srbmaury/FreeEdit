@@ -339,6 +339,151 @@ void main() {
     );
   });
 
+  Future<({int width, int height, ByteData data})> picture(
+    String uri,
+    int timeUs,
+  ) async {
+    final path = (await host.thumbnails(uri, [timeUs], 180)).single;
+    final codec = await ui.instantiateImageCodec(File(path).readAsBytesSync());
+    final image = (await codec.getNextFrame()).image;
+    return (
+      width: image.width,
+      height: image.height,
+      data: (await image.toByteData())!,
+    );
+  }
+
+  /// Red, green and blue at a place given in fractions of the picture.
+  Future<(int, int, int)> rgb(
+    String uri,
+    int timeUs,
+    double x,
+    double y,
+  ) async {
+    final p = await picture(uri, timeUs);
+    final at = ((y * p.height).floor() * p.width + (x * p.width).floor()) * 4;
+    return (
+      p.data.getUint8(at),
+      p.data.getUint8(at + 1),
+      p.data.getUint8(at + 2),
+    );
+  }
+
+  /// How sharply neighbouring pixels differ inside or outside the middle half.
+  Future<double> detail(String uri, int timeUs, {required bool inside}) async {
+    final p = await picture(uri, timeUs);
+    var total = 0, count = 0;
+    for (var y = 4; y < p.height - 4; y++) {
+      for (var x = 4; x < p.width - 4; x++) {
+        final fx = x / p.width, fy = y / p.height;
+        final within = fx > .28 && fx < .72 && fy > .28 && fy < .72;
+        final out = fx < .22 || fx > .78 || fy < .22 || fy > .78;
+        if (inside ? !within : !out) continue;
+        final at = (y * p.width + x) * 4;
+        for (var c = 0; c < 3; c++) {
+          final step = p.data.getUint8(at + c) - p.data.getUint8(at + 4 + c);
+          total += step * step;
+          count++;
+        }
+      }
+    }
+    return total / count;
+  }
+
+  Mark mark(
+    MarkKind kind, {
+    int from = 0,
+    required int to,
+    double x = .5,
+    double y = .5,
+    double w = .5,
+    double h = .5,
+    bool left = false,
+  }) => Mark(
+    id: id(),
+    kind: kind,
+    startUs: from,
+    endUs: to,
+    x: x,
+    y: y,
+    w: w,
+    h: h,
+    color: 0xFFFFFFFF,
+    left: left,
+  );
+
+  testWidgets('hides areas, also through a crossfade', (_) async {
+    final doc = fade(await open(['red.mp4', 'blue.mp4']), 1, 2 * s);
+    final edit = doc.copyWith(
+      marks: [
+        mark(MarkKind.black, to: 6 * s, x: .25, y: .25, w: .2, h: .2),
+        mark(MarkKind.black, from: 2 * s, to: 4 * s, x: .75, w: .2, h: .2),
+      ],
+    );
+    final e = await export(edit);
+    expectDone(e, edit, width: 640, height: 360);
+    for (final t in [0, 1, 3, 5]) {
+      final (r, g, b) = await rgb(e.outputUri!, t * s, .25, .25);
+      expect(r + g + b, lessThan(40), reason: '$t s');
+      final (r2, g2, b2) = await rgb(e.outputUri!, t * s, .75, .5);
+      expect(r2 + g2 + b2 < 40, t == 3, reason: '$t s');
+      final (r3, _, b3) = await rgb(e.outputUri!, t * s, .5, .8);
+      expect(r3 + b3, greaterThan(190), reason: '$t s');
+    }
+    await playToEnd(edit, [3 * s, 1 * s]);
+  });
+
+  testWidgets('blur and pixels remove detail only where asked', (_) async {
+    final doc = await open(['talk.mp4']);
+    final plain = await export(doc, bitrate: 6000000);
+    final was = await detail(plain.outputUri!, 2 * s, inside: true);
+    final around = await detail(plain.outputUri!, 2 * s, inside: false);
+    for (final kind in [MarkKind.blur, MarkKind.pixels]) {
+      final edit = doc.copyWith(marks: [mark(kind, to: 8 * s)]);
+      final e = await export(edit, bitrate: 6000000);
+      expectDone(e, edit, width: 640, height: 360);
+      expect(
+        await detail(e.outputUri!, 2 * s, inside: true),
+        lessThan(was * .6),
+        reason: kind.name,
+      );
+      expect(
+        await detail(e.outputUri!, 2 * s, inside: false),
+        closeTo(around, around * .1),
+        reason: kind.name,
+      );
+    }
+  });
+
+  testWidgets('draws shapes', (_) async {
+    final doc = await open(['blue.mp4']);
+    Future<String> draw(Mark m) async {
+      final e = await export(doc.copyWith(marks: [m]));
+      expectDone(e, doc, width: 640, height: 360);
+      return e.outputUri!;
+    }
+
+    // White lines on blue: red shows where they are.
+    Future<int> red(String uri, double x, double y) async =>
+        (await rgb(uri, 1 * s, x, y)).$1;
+    final box = await draw(mark(MarkKind.box, to: 4 * s));
+    expect(await red(box, .25, .5), greaterThan(120));
+    expect(await red(box, .5, .5), lessThan(40));
+    final arrow = await draw(mark(MarkKind.arrow, to: 4 * s, left: true));
+    expect(await red(arrow, .4, .4), greaterThan(120));
+    expect(await red(arrow, .6, .4), lessThan(40));
+    final glow = await draw(mark(MarkKind.highlight, to: 4 * s));
+    expect(await red(glow, .5, .5), closeTo(90, 30));
+    expect(await red(glow, .1, .1), lessThan(40));
+    final spot = await draw(mark(MarkKind.spotlight, to: 4 * s));
+    final (_, _, middle) = await rgb(spot, 1 * s, .5, .5);
+    final (_, _, edge) = await rgb(spot, 1 * s, .05, .05);
+    expect(middle, greaterThan(200));
+    expect(edge, closeTo(middle * .45, 30));
+    final late = await draw(mark(MarkKind.box, from: 2 * s, to: 4 * s));
+    expect(await red(late, .25, .5), lessThan(40));
+  });
+
   testWidgets('saves only the sound', (_) async {
     final doc = await open(['talk.mp4']);
     expectDone(await export(doc, audioOnly: true), doc);

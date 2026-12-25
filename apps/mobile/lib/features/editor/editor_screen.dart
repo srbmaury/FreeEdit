@@ -13,6 +13,7 @@ import '../projects/project_tile.dart';
 import '../tools/tool.dart';
 import 'editor_controller.dart';
 import 'panels/clip_panels.dart';
+import 'panels/marks_panel.dart';
 import 'panels/narration_panel.dart';
 import 'panels/silence_panel.dart';
 import 'panels/text_panels.dart';
@@ -32,6 +33,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   late Tool? _tool = widget.tool;
   TextItem? _text;
   Narration? _narration;
+  Mark? _mark;
 
   EditorController get _editor =>
       ref.read(editorProvider(widget.projectId).notifier);
@@ -57,7 +59,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     }
   }
 
-  void _open(Tool tool, {TextItem? text, Narration? narration}) {
+  void _open(Tool tool, {TextItem? text, Narration? narration, Mark? mark}) {
     _editor
       ..pause()
       ..discardDraft();
@@ -66,6 +68,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       _tool = tool;
       _text = text;
       _narration = narration;
+      _mark = mark;
     });
   }
 
@@ -75,6 +78,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       _tool = null;
       _text = null;
       _narration = null;
+      _mark = null;
     });
   }
 
@@ -229,6 +233,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       compact: _tool != null,
       onText: (t) =>
           _open(t?.isCaption == true ? Tool.subtitles : Tool.text, text: t),
+      onMark: (m) => _open(m.kind.hides ? Tool.hide : Tool.annotate, mark: m),
       onNarration: (n) => _open(Tool.narration, narration: n),
       onJoin: (index) {
         _editor.select(index);
@@ -271,6 +276,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         onClose: _close,
       ),
       Tool.subtitles => SubtitlesPanel(id, onClose: _close),
+      Tool.hide || Tool.annotate => MarksPanel(
+        id,
+        key: ValueKey((tool, _mark?.id)),
+        hides: tool == Tool.hide,
+        item: _mark,
+        onClose: _close,
+      ),
       Tool.narration => NarrationPanel(
         id,
         key: ValueKey(_narration?.id),
@@ -338,6 +350,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             tool(Tool.noise, enabled: audio, label: 'Noise'),
             tool(Tool.text, enabled: video),
             tool(Tool.narration),
+            tool(Tool.hide, enabled: video),
+            tool(Tool.annotate, enabled: video),
             tool(Tool.speed),
             tool(Tool.crop, enabled: video),
             tool(Tool.merge, label: 'Clips'),
@@ -393,6 +407,9 @@ class _Stage extends ConsumerWidget {
                           child: Texture(textureId: state.textures!.fading),
                           builder: (context, p, child) =>
                               Opacity(opacity: p.fade, child: child),
+                        ),
+                        MarkOutline(
+                          edit: ref.watch(markEditProvider(projectId)),
                         ),
                       ],
                     ),

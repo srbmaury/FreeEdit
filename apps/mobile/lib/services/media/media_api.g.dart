@@ -431,6 +431,98 @@ class PlanText {
   }
 }
 
+/// An area to hide, or a shape drawn on the picture. Sizes are fractions of the
+/// canvas, and [x] and [y] are its centre.
+class PlanMark {
+  PlanMark({
+    required this.kind,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.color,
+    required this.left,
+    required this.down,
+    required this.startUs,
+    required this.endUs,
+  });
+
+  String kind;
+
+  double x;
+
+  double y;
+
+  double w;
+
+  double h;
+
+  int color;
+
+  /// Where an arrow points. It points right and up otherwise.
+  bool left;
+
+  bool down;
+
+  int startUs;
+
+  int endUs;
+
+  List<Object?> _toList() {
+    return <Object?>[kind, x, y, w, h, color, left, down, startUs, endUs];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlanMark decode(Object result) {
+    result as List<Object?>;
+    return PlanMark(
+      kind: result[0]! as String,
+      x: result[1]! as double,
+      y: result[2]! as double,
+      w: result[3]! as double,
+      h: result[4]! as double,
+      color: result[5]! as int,
+      left: result[6]! as bool,
+      down: result[7]! as bool,
+      startUs: result[8]! as int,
+      endUs: result[9]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlanMark || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(kind, other.kind) &&
+        _deepEquals(x, other.x) &&
+        _deepEquals(y, other.y) &&
+        _deepEquals(w, other.w) &&
+        _deepEquals(h, other.h) &&
+        _deepEquals(color, other.color) &&
+        _deepEquals(left, other.left) &&
+        _deepEquals(down, other.down) &&
+        _deepEquals(startUs, other.startUs) &&
+        _deepEquals(endUs, other.endUs);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlanMark(kind: $kind, x: $x, y: $y, w: $w, h: $h, color: $color, left: $left, down: $down, startUs: $startUs, endUs: $endUs)';
+  }
+}
+
 class PlanNarration {
   PlanNarration({
     required this.uri,
@@ -601,6 +693,7 @@ class EditPlan {
     required this.clips,
     required this.texts,
     required this.narrations,
+    required this.marks,
     required this.width,
     required this.height,
     required this.fill,
@@ -613,6 +706,8 @@ class EditPlan {
   List<PlanText> texts;
 
   List<PlanNarration> narrations;
+
+  List<PlanMark> marks;
 
   int width;
 
@@ -629,6 +724,7 @@ class EditPlan {
       clips,
       texts,
       narrations,
+      marks,
       width,
       height,
       fill,
@@ -647,11 +743,12 @@ class EditPlan {
       clips: (result[0]! as List<Object?>).cast<PlanClip>(),
       texts: (result[1]! as List<Object?>).cast<PlanText>(),
       narrations: (result[2]! as List<Object?>).cast<PlanNarration>(),
-      width: result[3]! as int,
-      height: result[4]! as int,
-      fill: result[5]! as bool,
-      hasVideo: result[6]! as bool,
-      hasAudio: result[7]! as bool,
+      marks: (result[3]! as List<Object?>).cast<PlanMark>(),
+      width: result[4]! as int,
+      height: result[5]! as int,
+      fill: result[6]! as bool,
+      hasVideo: result[7]! as bool,
+      hasAudio: result[8]! as bool,
     );
   }
 
@@ -667,6 +764,7 @@ class EditPlan {
     return _deepEquals(clips, other.clips) &&
         _deepEquals(texts, other.texts) &&
         _deepEquals(narrations, other.narrations) &&
+        _deepEquals(marks, other.marks) &&
         _deepEquals(width, other.width) &&
         _deepEquals(height, other.height) &&
         _deepEquals(fill, other.fill) &&
@@ -680,7 +778,7 @@ class EditPlan {
 
   @override
   String toString() {
-    return 'EditPlan(clips: $clips, texts: $texts, narrations: $narrations, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
+    return 'EditPlan(clips: $clips, texts: $texts, narrations: $narrations, marks: $marks, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
   }
 }
 
@@ -1076,32 +1174,35 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlanText) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is PlanNarration) {
+    } else if (value is PlanMark) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechVoice) {
+    } else if (value is PlanNarration) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechResult) {
+    } else if (value is SpeechVoice) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is EditPlan) {
+    } else if (value is SpeechResult) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is ExportRequest) {
+    } else if (value is EditPlan) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is ExportEvent) {
+    } else if (value is ExportRequest) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is ExportStatus) {
+    } else if (value is ExportEvent) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewTextures) {
+    } else if (value is ExportStatus) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewState) {
+    } else if (value is PreviewTextures) {
       buffer.putUint8(143);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewState) {
+      buffer.putUint8(144);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1126,22 +1227,24 @@ class _PigeonCodec extends StandardMessageCodec {
       case 134:
         return PlanText.decode(readValue(buffer)!);
       case 135:
-        return PlanNarration.decode(readValue(buffer)!);
+        return PlanMark.decode(readValue(buffer)!);
       case 136:
-        return SpeechVoice.decode(readValue(buffer)!);
+        return PlanNarration.decode(readValue(buffer)!);
       case 137:
-        return SpeechResult.decode(readValue(buffer)!);
+        return SpeechVoice.decode(readValue(buffer)!);
       case 138:
-        return EditPlan.decode(readValue(buffer)!);
+        return SpeechResult.decode(readValue(buffer)!);
       case 139:
-        return ExportRequest.decode(readValue(buffer)!);
+        return EditPlan.decode(readValue(buffer)!);
       case 140:
-        return ExportEvent.decode(readValue(buffer)!);
+        return ExportRequest.decode(readValue(buffer)!);
       case 141:
-        return ExportStatus.decode(readValue(buffer)!);
+        return ExportEvent.decode(readValue(buffer)!);
       case 142:
-        return PreviewTextures.decode(readValue(buffer)!);
+        return ExportStatus.decode(readValue(buffer)!);
       case 143:
+        return PreviewTextures.decode(readValue(buffer)!);
+      case 144:
         return PreviewState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

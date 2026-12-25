@@ -23,6 +23,7 @@ class TimelineView extends ConsumerStatefulWidget {
     required this.onText,
     required this.onJoin,
     required this.onNarration,
+    required this.onMark,
     this.compact = false,
   });
 
@@ -35,6 +36,7 @@ class TimelineView extends ConsumerStatefulWidget {
   /// Called with the clip after the join that was tapped.
   final ValueChanged<int> onJoin;
   final ValueChanged<Narration> onNarration;
+  final ValueChanged<Mark> onMark;
 
   @override
   ConsumerState<TimelineView> createState() => _TimelineViewState();
@@ -103,7 +105,9 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         _gap +
         _text +
         _gap +
-        (doc.narrations.isEmpty ? 0 : _text + _gap);
+        (doc.narrations.isEmpty ? 0 : _text + _gap) +
+        (doc.marks.where((m) => m.kind.hides).isEmpty ? 0 : _text + _gap) +
+        (doc.marks.where((m) => !m.kind.hides).isEmpty ? 0 : _text + _gap);
     return ColoredBox(
       color: context.fe.surface,
       child: Column(
@@ -351,40 +355,70 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         ),
       );
     }
-    for (final n in doc.narrations) {
-      final end = math.min(n.endUs, doc.durationUs);
-      final left = _x(n.startUs), width = _x(end - n.startUs);
-      if (left > to || left + width < from) continue;
-      children.add(
-        Positioned(
-          left: half + left,
-          width: math.max(4, width - 1),
-          top: textTop + _text + _gap,
-          height: _text,
-          child: Semantics(
-            label: 'Narration',
-            child: Material(
-              color: FeColors.audioTrack,
-              borderRadius: BorderRadius.circular(4),
-              clipBehavior: ui.Clip.hardEdge,
-              child: InkWell(
-                onTap: () => widget.onNarration(n),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 8,
-                  ),
-                  child: Text(
-                    n.text.replaceAll('\n', ' '),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 12),
+    var top = textTop + _text + _gap;
+    void row<T>(
+      Iterable<T> items,
+      String label,
+      ({int start, int end, String text}) Function(T) read,
+      ValueChanged<T> onTap,
+      Color color,
+    ) {
+      if (items.isEmpty) return;
+      for (final item in items) {
+        final (:start, :end, :text) = read(item);
+        final left = _x(start),
+            width = _x(math.min(end, doc.durationUs) - start);
+        if (left > to || left + width < from) continue;
+        children.add(
+          Positioned(
+            left: half + left,
+            width: math.max(4, width - 1),
+            top: top,
+            height: _text,
+            child: Semantics(
+              label: label,
+              child: Material(
+                color: color,
+                borderRadius: BorderRadius.circular(4),
+                clipBehavior: ui.Clip.hardEdge,
+                child: InkWell(
+                  onTap: () => onTap(item),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 8,
+                    ),
+                    child: Text(
+                      text,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
                   ),
                 ),
               ),
             ),
           ),
-        ),
+        );
+      }
+      top += _text + _gap;
+    }
+
+    row(
+      doc.narrations,
+      'Narration',
+      (n) =>
+          (start: n.startUs, end: n.endUs, text: n.text.replaceAll('\n', ' ')),
+      widget.onNarration,
+      FeColors.audioTrack,
+    );
+    for (final hides in [true, false]) {
+      row(
+        doc.marks.where((m) => m.kind.hides == hides),
+        hides ? 'Hidden area' : 'Annotation',
+        (m) => (start: m.startUs, end: m.endUs, text: m.kind.label),
+        widget.onMark,
+        FeColors.textTrack,
       );
     }
     return Stack(clipBehavior: ui.Clip.none, children: children);

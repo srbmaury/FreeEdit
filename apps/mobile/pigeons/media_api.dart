@@ -93,6 +93,35 @@ class PlanText {
   bool bold;
 }
 
+/// An area to hide, or a shape drawn on the picture. Sizes are fractions of the
+/// canvas, and [x] and [y] are its centre.
+class PlanMark {
+  PlanMark({
+    required this.kind,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.color,
+    required this.left,
+    required this.down,
+    required this.startUs,
+    required this.endUs,
+  });
+  String kind;
+  double x;
+  double y;
+  double w;
+  double h;
+  int color;
+
+  /// Where an arrow points. It points right and up otherwise.
+  bool left;
+  bool down;
+  int startUs;
+  int endUs;
+}
+
 class PlanNarration {
   PlanNarration({
     required this.uri,
@@ -132,6 +161,7 @@ class EditPlan {
     required this.clips,
     required this.texts,
     required this.narrations,
+    required this.marks,
     required this.width,
     required this.height,
     required this.fill,
@@ -141,6 +171,7 @@ class EditPlan {
   List<PlanClip> clips;
   List<PlanText> texts;
   List<PlanNarration> narrations;
+  List<PlanMark> marks;
   int width;
   int height;
   bool fill;
