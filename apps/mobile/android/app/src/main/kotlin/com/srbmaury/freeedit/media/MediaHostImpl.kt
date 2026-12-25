@@ -122,9 +122,9 @@ class MediaHostImpl(
     override suspend fun loudness(uri: String, windowUs: Long): DoubleArray =
         background { MediaFiles.loudness(activity, Uri.parse(uri), windowUs) }
 
-    override fun createPreview(): Long {
+    override fun createPreview(): PreviewTextures {
         preview?.release()
-        return PreviewEngine(activity, engine.renderer) { send { events.onPreview(it) } }.also { preview = it }.textureId
+        return PreviewEngine(activity, engine.renderer) { send { events.onPreview(it) } }.also { preview = it }.textures
     }
 
     override fun setPreview(plan: EditPlan, positionUs: Long) {

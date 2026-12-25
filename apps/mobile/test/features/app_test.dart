@@ -56,7 +56,8 @@ class FakeHost extends MediaHost {
         for (var i = 0; i < 500; i++) i >= 100 && i < 200 ? -70 : -10,
       ]);
   @override
-  Future<int> createPreview() async => 1;
+  Future<PreviewTextures> createPreview() async =>
+      PreviewTextures(picture: 1, fading: 2);
   @override
   Future<void> setPreview(EditPlan p, int at) async => plan = p;
   @override
@@ -221,6 +222,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.plan!.clips.single.speed, 1);
     expect((await saved()).clips.single.speed, 1);
+    await finish(tester);
+  });
+
+  testWidgets('a join can dissolve, and be undone', (tester) async {
+    final id = await seed();
+    await start(tester);
+    GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/editor/$id');
+    await tester.pumpAndSettle();
+    engine.onPreview(
+      PreviewState(
+        positionUs: 4000000,
+        playing: false,
+        buffering: false,
+        ended: false,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Split'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Transition between clips 1 and 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Dissolve'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.clips.map((c) => c.fadeUs), [0, 500000]);
+    expect((await saved()).clips.last.fadeUs, 0);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).clips.last.fadeUs, 500000);
+    expect((await saved()).durationUs, 9500000);
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.clips.last.fadeUs, 0);
     await finish(tester);
   });
 

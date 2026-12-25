@@ -26,13 +26,15 @@ class PreviewEngine(
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private val producer = textures.createSurfaceProducer()
+    private val fadeProducer = textures.createSurfaceProducer()
+    private val fading = FadePreview(context, fadeProducer)
     private var player: CompositionPlayer? = null
     private var plan: EditPlan? = null
     private var positionUs = 0L
     private var error: String? = null
     private var surfaceSize = Size(2, 2)
 
-    val textureId: Long get() = producer.id()
+    val textures get() = PreviewTextures(producer.id(), fadeProducer.id())
 
     init {
         producer.setCallback(object : TextureRegistry.SurfaceProducer.Callback {
@@ -95,7 +97,8 @@ class PreviewEngine(
                 producer.setSize(w, h)
                 attachSurface()
             }
-            p.setComposition(PlanBuilder.build(context, next), positionUs / 1000)
+            p.setComposition(PlanBuilder.build(context, next, preview = true), positionUs / 1000)
+            fading.set(next, Size(w, h), positionUs)
             p.prepare()
             p.playWhenReady = play
         } catch (e: RuntimeException) {
@@ -125,6 +128,7 @@ class PreviewEngine(
     fun seek(us: Long) {
         positionUs = us
         player?.seekTo(us / 1000)
+        fading.follow(us, playing = false, seeked = true)
     }
 
     private fun report() {
@@ -137,6 +141,7 @@ class PreviewEngine(
                 buffering = p?.playbackState == Player.STATE_BUFFERING,
                 ended = p?.playbackState == Player.STATE_ENDED,
                 error = error,
+                fade = fading.follow(positionUs, p?.isPlaying == true),
             )
         )
     }
@@ -146,6 +151,8 @@ class PreviewEngine(
         player?.release()
         player = null
         producer.release()
+        fading.release()
+        fadeProducer.release()
     }
 
     /** Frees the decoders so an export can use them. */
@@ -155,6 +162,7 @@ class PreviewEngine(
             it.release()
         }
         player = null
+        fading.release()
         report()
     }
 }

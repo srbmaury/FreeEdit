@@ -4,6 +4,8 @@ import 'dart:math' as math;
 /// output canvas (0..1), and text size is a fraction of its short side.
 const int kSchemaVersion = 1;
 const int kMinClipUs = 100000;
+const int kMinFadeUs = 100000;
+const int kMaxFadeUs = 2000000;
 
 enum CanvasRatio {
   original('Original', null),
@@ -139,6 +141,7 @@ class Clip {
     required this.inUs,
     required this.outUs,
     this.speed = 1,
+    this.fadeUs = 0,
     this.volume = 1,
     this.noise = NoiseRemoval.off,
     this.look = Look.original,
@@ -150,6 +153,9 @@ class Clip {
   final int inUs;
   final int outUs;
   final double speed;
+
+  /// Crossfade from the clip before, during which both play. Zero is a cut.
+  final int fadeUs;
   final double volume;
   final NoiseRemoval noise;
   final Look look;
@@ -163,6 +169,7 @@ class Clip {
     int? inUs,
     int? outUs,
     double? speed,
+    int? fadeUs,
     double? volume,
     NoiseRemoval? noise,
     Look? look,
@@ -173,6 +180,7 @@ class Clip {
     inUs: inUs ?? this.inUs,
     outUs: outUs ?? this.outUs,
     speed: speed ?? this.speed,
+    fadeUs: fadeUs ?? this.fadeUs,
     volume: volume ?? this.volume,
     noise: noise ?? this.noise,
     look: look ?? this.look,
@@ -185,6 +193,7 @@ class Clip {
     'inUs': inUs,
     'outUs': outUs,
     'speed': speed,
+    'fadeUs': fadeUs,
     'volume': volume,
     'noise': noise.name,
     'look': look.name,
@@ -198,6 +207,7 @@ class Clip {
       inUs: _int(j['inUs'], 'clip start'),
       outUs: _int(j['outUs'], 'clip end', min: 1),
       speed: _num(j['speed'], 'speed', .25, 4),
+      fadeUs: _int(j['fadeUs'] ?? 0, 'crossfade'),
       volume: _num(j['volume'], 'volume', 0, 2),
       // Missing from projects made before noise removal.
       noise: _enum(NoiseRemoval.values, j['noise'] ?? 'off'),
@@ -309,7 +319,34 @@ class EditDoc {
   final CanvasRatio ratio;
   final FitMode fit;
 
-  int get durationUs => clips.fold(0, (total, c) => total + c.durationUs);
+  int get durationUs =>
+      clips.fold(0, (total, c) => total + c.durationUs - c.fadeUs);
+
+  /// Longest crossfade that fits before clip [index], given its neighbours'.
+  static int maxFadeUs(List<Clip> clips, int index) {
+    if (index < 1 || index >= clips.length) return 0;
+    final before = clips[index - 1], clip = clips[index];
+    final next = index + 1 < clips.length ? clips[index + 1].fadeUs : 0;
+    final fits = math.min(
+      before.durationUs - before.fadeUs - kMinClipUs,
+      clip.durationUs - next - kMinClipUs,
+    );
+    return fits < kMinFadeUs ? 0 : math.min(fits, kMaxFadeUs);
+  }
+
+  /// Shortens crossfades that no longer fit their clips.
+  static List<Clip> fitFades(List<Clip> clips) {
+    if (clips.every((c) => c.fadeUs == 0)) return clips;
+    final result = [...clips];
+    for (var i = 0; i < result.length; i++) {
+      // Earlier joins win: later ones are measured against what is left.
+      final max = maxFadeUs(result.sublist(0, i + 1), i);
+      if (result[i].fadeUs > max) {
+        result[i] = result[i].copyWith(fadeUs: max);
+      }
+    }
+    return result;
+  }
 
   MediaSource source(Clip clip) =>
       sources.firstWhere((s) => s.id == clip.sourceId);
@@ -376,7 +413,7 @@ class EditDoc {
     ];
     final doc = EditDoc(
       sources: list('sources', MediaSource.fromJson),
-      clips: list('clips', Clip.fromJson),
+      clips: fitFades(list('clips', Clip.fromJson)),
       texts: list('texts', TextItem.fromJson),
       ratio: _enum(CanvasRatio.values, j['ratio']),
       fit: _enum(FitMode.values, j['fit']),

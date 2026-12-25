@@ -338,6 +338,9 @@ data class PlanClip (
   val inUs: Long,
   val outUs: Long,
   val speed: Double,
+  /** How long this clip overlaps the one before it while they blend. */
+  val fadeUs: Long,
+  val hasAudio: Boolean,
   val volume: Double,
   /** Share of the background noise to leave in, or null to leave the sound alone. */
   val noiseKept: Double? = null,
@@ -352,11 +355,13 @@ data class PlanClip (
       val inUs = pigeonVar_list[2] as Long
       val outUs = pigeonVar_list[3] as Long
       val speed = pigeonVar_list[4] as Double
-      val volume = pigeonVar_list[5] as Double
-      val noiseKept = pigeonVar_list[6] as Double?
-      val look = pigeonVar_list[7] as String
-      val lookIntensity = pigeonVar_list[8] as Double
-      return PlanClip(uri, sourceDurationUs, inUs, outUs, speed, volume, noiseKept, look, lookIntensity)
+      val fadeUs = pigeonVar_list[5] as Long
+      val hasAudio = pigeonVar_list[6] as Boolean
+      val volume = pigeonVar_list[7] as Double
+      val noiseKept = pigeonVar_list[8] as Double?
+      val look = pigeonVar_list[9] as String
+      val lookIntensity = pigeonVar_list[10] as Double
+      return PlanClip(uri, sourceDurationUs, inUs, outUs, speed, fadeUs, hasAudio, volume, noiseKept, look, lookIntensity)
     }
   }
   fun toList(): List<Any?> {
@@ -366,6 +371,8 @@ data class PlanClip (
       inUs,
       outUs,
       speed,
+      fadeUs,
+      hasAudio,
       volume,
       noiseKept,
       look,
@@ -380,7 +387,7 @@ data class PlanClip (
       return true
     }
     val other = other as PlanClip
-    return MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.sourceDurationUs, other.sourceDurationUs) && MediaApiPigeonUtils.deepEquals(this.inUs, other.inUs) && MediaApiPigeonUtils.deepEquals(this.outUs, other.outUs) && MediaApiPigeonUtils.deepEquals(this.speed, other.speed) && MediaApiPigeonUtils.deepEquals(this.volume, other.volume) && MediaApiPigeonUtils.deepEquals(this.noiseKept, other.noiseKept) && MediaApiPigeonUtils.deepEquals(this.look, other.look) && MediaApiPigeonUtils.deepEquals(this.lookIntensity, other.lookIntensity)
+    return MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.sourceDurationUs, other.sourceDurationUs) && MediaApiPigeonUtils.deepEquals(this.inUs, other.inUs) && MediaApiPigeonUtils.deepEquals(this.outUs, other.outUs) && MediaApiPigeonUtils.deepEquals(this.speed, other.speed) && MediaApiPigeonUtils.deepEquals(this.fadeUs, other.fadeUs) && MediaApiPigeonUtils.deepEquals(this.hasAudio, other.hasAudio) && MediaApiPigeonUtils.deepEquals(this.volume, other.volume) && MediaApiPigeonUtils.deepEquals(this.noiseKept, other.noiseKept) && MediaApiPigeonUtils.deepEquals(this.look, other.look) && MediaApiPigeonUtils.deepEquals(this.lookIntensity, other.lookIntensity)
   }
 
   override fun hashCode(): Int {
@@ -390,6 +397,8 @@ data class PlanClip (
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.inUs)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.outUs)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.speed)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.fadeUs)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.hasAudio)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.volume)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.noiseKept)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.look)
@@ -397,7 +406,7 @@ data class PlanClip (
     return result
   }
   override fun toString(): String {
-    return "PlanClip(uri=$uri, sourceDurationUs=$sourceDurationUs, inUs=$inUs, outUs=$outUs, speed=$speed, volume=$volume, noiseKept=$noiseKept, look=$look, lookIntensity=$lookIntensity)"
+    return "PlanClip(uri=$uri, sourceDurationUs=$sourceDurationUs, inUs=$inUs, outUs=$outUs, speed=$speed, fadeUs=$fadeUs, hasAudio=$hasAudio, volume=$volume, noiseKept=$noiseKept, look=$look, lookIntensity=$lookIntensity)"
   }
 }
 
@@ -721,12 +730,56 @@ data class ExportStatus (
 }
 
 /** Generated class from Pigeon that represents data sent in messages. */
+data class PreviewTextures (
+  val picture: Long,
+  /** The clip that is disappearing in a crossfade. */
+  val fading: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PreviewTextures {
+      val picture = pigeonVar_list[0] as Long
+      val fading = pigeonVar_list[1] as Long
+      return PreviewTextures(picture, fading)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      picture,
+      fading,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PreviewTextures
+    return MediaApiPigeonUtils.deepEquals(this.picture, other.picture) && MediaApiPigeonUtils.deepEquals(this.fading, other.fading)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.picture)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.fading)
+    return result
+  }
+  override fun toString(): String {
+    return "PreviewTextures(picture=$picture, fading=$fading)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
 data class PreviewState (
   val positionUs: Long,
   val playing: Boolean,
   val buffering: Boolean,
   val ended: Boolean,
-  val error: String? = null
+  val error: String? = null,
+  /** How much of the fading texture to show, from 0 to 1. */
+  val fade: Double
 )
  {
   companion object {
@@ -736,7 +789,8 @@ data class PreviewState (
       val buffering = pigeonVar_list[2] as Boolean
       val ended = pigeonVar_list[3] as Boolean
       val error = pigeonVar_list[4] as String?
-      return PreviewState(positionUs, playing, buffering, ended, error)
+      val fade = pigeonVar_list[5] as Double
+      return PreviewState(positionUs, playing, buffering, ended, error, fade)
     }
   }
   fun toList(): List<Any?> {
@@ -746,6 +800,7 @@ data class PreviewState (
       buffering,
       ended,
       error,
+      fade,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -756,7 +811,7 @@ data class PreviewState (
       return true
     }
     val other = other as PreviewState
-    return MediaApiPigeonUtils.deepEquals(this.positionUs, other.positionUs) && MediaApiPigeonUtils.deepEquals(this.playing, other.playing) && MediaApiPigeonUtils.deepEquals(this.buffering, other.buffering) && MediaApiPigeonUtils.deepEquals(this.ended, other.ended) && MediaApiPigeonUtils.deepEquals(this.error, other.error)
+    return MediaApiPigeonUtils.deepEquals(this.positionUs, other.positionUs) && MediaApiPigeonUtils.deepEquals(this.playing, other.playing) && MediaApiPigeonUtils.deepEquals(this.buffering, other.buffering) && MediaApiPigeonUtils.deepEquals(this.ended, other.ended) && MediaApiPigeonUtils.deepEquals(this.error, other.error) && MediaApiPigeonUtils.deepEquals(this.fade, other.fade)
   }
 
   override fun hashCode(): Int {
@@ -766,10 +821,11 @@ data class PreviewState (
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.buffering)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.ended)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.error)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.fade)
     return result
   }
   override fun toString(): String {
-    return "PreviewState(positionUs=$positionUs, playing=$playing, buffering=$buffering, ended=$ended, error=$error)"
+    return "PreviewState(positionUs=$positionUs, playing=$playing, buffering=$buffering, ended=$ended, error=$error, fade=$fade)"
   }
 }
 private open class MediaApiPigeonCodec : StandardMessageCodec() {
@@ -827,6 +883,11 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
+          PreviewTextures.fromList(it)
+        }
+      }
+      140.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
           PreviewState.fromList(it)
         }
       }
@@ -875,8 +936,12 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is PreviewState -> {
+      is PreviewTextures -> {
         stream.write(139)
+        writeValue(stream, value.toList())
+      }
+      is PreviewState -> {
+        stream.write(140)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -895,7 +960,7 @@ interface MediaHost {
   suspend fun thumbnails(uri: String, timesUs: List<Long>, heightPx: Long): List<String>
   /** Peak level in dBFS for each [windowUs] of audio. */
   suspend fun loudness(uri: String, windowUs: Long): DoubleArray
-  fun createPreview(): Long
+  fun createPreview(): PreviewTextures
   fun setPreview(plan: EditPlan, positionUs: Long)
   fun play()
   fun pause()

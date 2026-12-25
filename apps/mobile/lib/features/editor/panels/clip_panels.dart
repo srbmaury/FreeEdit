@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart' hide Clip;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -614,6 +616,91 @@ class _MergePanelState extends ConsumerState<MergePanel> with _Editing {
           icon: const Icon(Icons.add),
           label: Text(_adding ? 'Adding…' : 'Add clips'),
         ),
+      ],
+    );
+  }
+}
+
+class TransitionsPanel extends _Panel {
+  const TransitionsPanel(super.projectId, {super.key, required super.onClose});
+  @override
+  ConsumerState<TransitionsPanel> createState() => _TransitionsPanelState();
+}
+
+class _TransitionsPanelState extends ConsumerState<TransitionsPanel>
+    with _Editing {
+  bool _all = false;
+
+  void _set(int fadeUs) {
+    final s = ref.read(editorProvider(widget.projectId));
+    final join = math.max(1, s.selected);
+    var clips = s.doc;
+    for (var i = 1; i < clips.clips.length; i++) {
+      if (_all || i == join) {
+        final fits = math.min(fadeUs, EditDoc.maxFadeUs(clips.clips, i));
+        clips = clips.updateClip(i, (c) => c.copyWith(fadeUs: fits));
+      }
+    }
+    // Pressing play then shows the change.
+    editor
+      ..seek(math.max(0, clips.clipStartUs(join) - 1000000))
+      ..tryOut(clips);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final clips = s.shown.clips;
+    if (clips.length < 2) {
+      return ToolPanel(
+        title: 'Transitions',
+        hint: 'Transitions go between clips. Add another clip first.',
+        action: 'Done',
+        onClose: widget.onClose,
+        onApply: () {},
+        children: const [],
+      );
+    }
+    final join = math.max(1, s.selected);
+    final fade = clips[join].fadeUs;
+    // Whole tenths, so the slider can reach its end.
+    final max = EditDoc.maxFadeUs(s.doc.clips, join) ~/ 100000 * 100000;
+    return ToolPanel(
+      title: 'Transitions',
+      hint: max == 0
+          ? 'Clips $join and ${join + 1} are too short to blend.'
+          : 'From clip $join to clip ${join + 1}. '
+                'Blending overlaps them, so the video gets shorter.',
+      onClose: widget.onClose,
+      onApply: s.draft == null ? null : editor.applyDraft,
+      children: [
+        if (max > 0)
+          ChoiceRow(
+            label: 'Type',
+            options: const {false: 'Cut', true: 'Dissolve'},
+            value: fade > 0,
+            onChanged: (v) => _set(v ? math.min(500000, max) : 0),
+          ),
+        if (fade > 0 && max > kMinFadeUs)
+          LabeledSlider(
+            label: 'Duration',
+            value: math.min(fade, max) / 1000000,
+            min: kMinFadeUs / 1000000,
+            max: max / 1000000,
+            divisions: (max - kMinFadeUs) ~/ 100000,
+            format: (v) => '${v.toStringAsFixed(1)} s',
+            onChanged: (v) => _set((v * 10).round() * 100000),
+          ),
+        if (clips.length > 2)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text('Apply to all ${clips.length - 1} joins'),
+            value: _all,
+            onChanged: (v) {
+              setState(() => _all = v);
+              _set(fade);
+            },
+          ),
       ],
     );
   }

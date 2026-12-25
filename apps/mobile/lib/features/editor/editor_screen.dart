@@ -225,6 +225,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       compact: _tool != null,
       onText: (t) =>
           _open(t?.isCaption == true ? Tool.subtitles : Tool.text, text: t),
+      onJoin: (index) {
+        _editor.select(index);
+        _open(Tool.transitions);
+      },
     );
     if (_tool == null) {
       return SingleChildScrollView(
@@ -249,6 +253,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     return switch (tool) {
       Tool.trim => TrimPanel(id, onClose: _close),
       Tool.merge => MergePanel(id, onClose: _close),
+      Tool.transitions => TransitionsPanel(id, onClose: _close),
       Tool.crop => CropPanel(id, onClose: _close),
       Tool.speed => SpeedPanel(id, onClose: _close),
       Tool.volume => VolumePanel(id, onClose: _close),
@@ -324,6 +329,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             tool(Tool.speed),
             tool(Tool.crop, enabled: video),
             tool(Tool.merge, label: 'Clips'),
+            tool(Tool.transitions, enabled: state.doc.clips.length > 1),
             tool(Tool.silence, enabled: audio, label: 'Silence'),
             tool(Tool.subtitles, enabled: video),
             tool(Tool.filters, enabled: video),
@@ -366,7 +372,18 @@ class _Stage extends ConsumerWidget {
                   child: Semantics(
                     label: 'Video preview',
                     image: true,
-                    child: Texture(textureId: state.textureId!),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        Texture(textureId: state.textures!.picture),
+                        ValueListenableBuilder(
+                          valueListenable: editor.preview,
+                          child: Texture(textureId: state.textures!.fading),
+                          builder: (context, p, child) =>
+                              Opacity(opacity: p.fade, child: child),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

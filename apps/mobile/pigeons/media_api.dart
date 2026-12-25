@@ -46,6 +46,8 @@ class PlanClip {
     required this.inUs,
     required this.outUs,
     required this.speed,
+    required this.fadeUs,
+    required this.hasAudio,
     required this.volume,
     this.noiseKept,
     required this.look,
@@ -56,6 +58,10 @@ class PlanClip {
   int inUs;
   int outUs;
   double speed;
+
+  /// How long this clip overlaps the one before it while they blend.
+  int fadeUs;
+  bool hasAudio;
   double volume;
 
   /// Share of the background noise to leave in, or null to leave the sound alone.
@@ -165,6 +171,14 @@ class ExportStatus {
   ExportEvent event;
 }
 
+class PreviewTextures {
+  PreviewTextures({required this.picture, required this.fading});
+  int picture;
+
+  /// The clip that is disappearing in a crossfade.
+  int fading;
+}
+
 class PreviewState {
   PreviewState({
     required this.positionUs,
@@ -172,12 +186,16 @@ class PreviewState {
     required this.buffering,
     required this.ended,
     this.error,
+    this.fade = 0,
   });
   int positionUs;
   bool playing;
   bool buffering;
   bool ended;
   String? error;
+
+  /// How much of the fading texture to show, from 0 to 1.
+  double fade;
 }
 
 @HostApi()
@@ -198,7 +216,7 @@ abstract class MediaHost {
   @async
   Float64List loudness(String uri, int windowUs);
 
-  int createPreview();
+  PreviewTextures createPreview();
   void setPreview(EditPlan plan, int positionUs);
   void play();
   void pause();

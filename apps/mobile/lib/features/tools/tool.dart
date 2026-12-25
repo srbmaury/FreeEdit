@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 enum Tool {
   trim('Trim', 'Set the start and end', Icons.content_cut, 'Video'),
   merge('Merge', 'Join and reorder clips', Icons.playlist_add, 'Video'),
+  transitions('Transitions', 'Blend clips together', Icons.compare, 'Video'),
   crop('Crop', 'Change the shape', Icons.crop, 'Video'),
   speed('Speed', '0.25× to 4×', Icons.speed, 'Video'),
   text('Text', 'Add titles', Icons.title, 'Video'),
