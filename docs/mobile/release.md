@@ -35,7 +35,7 @@ sh tool/release.sh --testers   # test tracks: Google's test ads
 sh tool/release.sh             # the store: needs release.env
 ```
 
-Copy `release.env.example` to `release.env` for the real ad IDs and the privacy policy address. Test tracks keep test ads on purpose, because testers tapping real ads can get an AdMob account closed. The script stops if a value is missing or the signature is wrong.
+Copy `release.env.example` to `release.env` for the real ad IDs the privacy policy address and the public support email. Test tracks keep test ads on purpose, because testers tapping real ads can get an AdMob account closed. The script stops if a value is missing or the signature is wrong.
 
 ## Demo video (60–90 seconds)
 

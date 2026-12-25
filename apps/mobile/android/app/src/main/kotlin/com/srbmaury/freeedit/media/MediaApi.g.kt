@@ -1254,6 +1254,8 @@ interface MediaHost {
   fun share(uri: String, mimeType: String)
   fun open(uri: String, mimeType: String)
   fun freeBytes(): Long
+  /** Such as "1.2.0 (7)", to put in a problem report. */
+  fun appVersion(): String
   suspend fun cacheBytes(): Long
   suspend fun clearCache()
   fun releaseUris(uris: List<String>)
@@ -1703,6 +1705,21 @@ interface MediaHost {
           channel.setMessageHandler { _, reply ->
             val wrapped: List<Any?> = try {
               listOf(api.freeBytes())
+            } catch (exception: Throwable) {
+              MediaApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.appVersion$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { _, reply ->
+            val wrapped: List<Any?> = try {
+              listOf(api.appVersion())
             } catch (exception: Throwable) {
               MediaApiPigeonUtils.wrapError(exception)
             }

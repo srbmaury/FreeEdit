@@ -12,10 +12,10 @@ case "${1:-}" in
   *) echo "Unknown option: $1" >&2; exit 1 ;;
 esac
 [ -f android/key.properties ] || { echo "No signing key. Run: sh tool/make_upload_key.sh" >&2; exit 1; }
-ADMOB_APP_ID= ADMOB_NATIVE= ADMOB_INTERSTITIAL= PRIVACY_URL=
+ADMOB_APP_ID= ADMOB_NATIVE= ADMOB_INTERSTITIAL= PRIVACY_URL= SUPPORT_EMAIL=
 if [ -f release.env ]; then . ./release.env; fi
 missing=
-for name in ADMOB_APP_ID ADMOB_NATIVE ADMOB_INTERSTITIAL PRIVACY_URL; do
+for name in ADMOB_APP_ID ADMOB_NATIVE ADMOB_INTERSTITIAL PRIVACY_URL SUPPORT_EMAIL; do
   eval "value=\$$name"
   [ -n "$value" ] || missing="$missing $name"
 done
@@ -38,7 +38,7 @@ if [ -z "${ORG_GRADLE_PROJECT_freeeditNdk:-}" ]; then
   ndk=$(ls "$ANDROID_HOME/ndk" 2>/dev/null | sort -V | tail -1)
   [ -z "$ndk" ] || export ORG_GRADLE_PROJECT_freeeditNdk="$ndk"
 fi
-set -- --release "--dart-define=PRIVACY_URL=$PRIVACY_URL"
+set -- --release "--dart-define=PRIVACY_URL=$PRIVACY_URL" "--dart-define=SUPPORT_EMAIL=$SUPPORT_EMAIL"
 [ -z "$ADMOB_APP_ID" ] || set -- "$@" "-PadmobAppId=$ADMOB_APP_ID" \
   "--dart-define=ADMOB_NATIVE=$ADMOB_NATIVE" "--dart-define=ADMOB_INTERSTITIAL=$ADMOB_INTERSTITIAL"
 flutter build appbundle "$@"

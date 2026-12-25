@@ -177,6 +177,11 @@ final class MediaHostImpl: MediaHost {
 
   func freeBytes() throws -> Int64 { MediaHostImpl.freeSpace() }
 
+  func appVersion() throws -> String {
+    let info = Bundle.main.infoDictionary
+    return "\(info?["CFBundleShortVersionString"] ?? "") (\(info?["CFBundleVersion"] ?? ""))"
+  }
+
   func cacheBytes() async throws -> Int64 {
     Folder.caches.reduce(0) { total, folder in
       let files = try? FileManager.default.contentsOfDirectory(at: folder.url, includingPropertiesForKeys: nil)

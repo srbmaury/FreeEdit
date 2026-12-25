@@ -1233,6 +1233,8 @@ protocol MediaHost {
   func share(uri: String, mimeType: String) throws
   func open(uri: String, mimeType: String) throws
   func freeBytes() throws -> Int64
+  /// Such as "1.2.0 (7)", to put in a problem report.
+  func appVersion() throws -> String
   func cacheBytes() async throws -> Int64
   func clearCache() async throws
   func releaseUris(uris: [String]) throws
@@ -1632,6 +1634,20 @@ class MediaHostSetup {
       }
     } else {
       freeBytesChannel.setMessageHandler(nil)
+    }
+    /// Such as "1.2.0 (7)", to put in a problem report.
+    let appVersionChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.appVersion\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      appVersionChannel.setMessageHandler { _, reply in
+        do {
+          let result = try api.appVersion()
+          reply(wrapResult(result))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      appVersionChannel.setMessageHandler(nil)
     }
     let cacheBytesChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.cacheBytes\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

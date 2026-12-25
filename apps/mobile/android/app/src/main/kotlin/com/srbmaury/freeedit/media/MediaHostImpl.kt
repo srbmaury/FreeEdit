@@ -237,6 +237,9 @@ class MediaHostImpl(
 
     override fun freeBytes(): Long = activity.filesDir.usableSpace
 
+    override fun appVersion(): String =
+        activity.packageManager.getPackageInfo(activity.packageName, 0).let { "${it.versionName} (${it.longVersionCode})" }
+
     override suspend fun cacheBytes(): Long = background {
         cacheFolders().sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
     }
