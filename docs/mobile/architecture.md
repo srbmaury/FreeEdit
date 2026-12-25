@@ -13,7 +13,7 @@ The bridge between Dart and Kotlin is defined in `apps/mobile/pigeons/media_api.
 ## Decisions
 
 1. **Flutter interface, native media.** Frames never cross into Dart. Preview is drawn to a texture.
-2. **One composition for preview and export.** `PlanBuilder.kt` builds both, so the preview is what gets exported.
+2. **One composition for preview and export.** `PlanBuilder.kt` builds both, so the preview is what gets exported. Crossfades are the one difference: export blends two video tracks in one composition, while the preview plays the disappearing clip in a second player (`FadePreview.kt`) and fades it out over the first, because Media3 1.11's preview freezes after a few seeks when it blends two tracks.
 3. **Media3 instead of FFmpegKit.** FFmpegKit is retired and has licence and size costs.
 4. **Edits are data.** A project stores references to the original files and a list of clips. Times are whole microseconds. The document carries a schema number.
 5. **Text follows its footage.** Cutting or speeding up a clip moves the text on it.

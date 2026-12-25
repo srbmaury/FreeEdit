@@ -14,13 +14,15 @@ class EditException implements Exception {
 
 extension Timeline on EditDoc {
   int clipStartUs(int index) =>
-      clips.take(index).fold(0, (total, c) => total + c.durationUs);
+      clips.take(index).fold(0, (total, c) => total + c.durationUs - c.fadeUs) -
+      (index < clips.length ? clips[index].fadeUs : 0);
 
+  /// During a crossfade, the clip that is appearing.
   int clipIndexAt(int timeUs) {
-    var end = 0;
-    for (var i = 0; i < clips.length; i++) {
-      end += clips[i].durationUs;
-      if (timeUs < end) return i;
+    var next = 0;
+    for (var i = 0; i < clips.length - 1; i++) {
+      next += clips[i].durationUs - clips[i + 1].fadeUs;
+      if (timeUs < next) return i;
     }
     return clips.length - 1;
   }
@@ -43,7 +45,7 @@ extension Timeline on EditDoc {
     if (next.isEmpty) {
       throw const EditException('A project needs at least one clip.');
     }
-    final result = copyWith(clips: next);
+    final result = copyWith(clips: EditDoc.fitFades(next));
     return result.copyWith(
       texts: [for (final text in texts) ?_follow(text, result)],
     );
@@ -52,8 +54,13 @@ extension Timeline on EditDoc {
   TextItem? _follow(TextItem text, EditDoc next) {
     int? start, end;
     var oldStart = 0;
-    for (final clip in clips) {
-      final oldEnd = oldStart + clip.durationUs;
+    for (var i = 0; i < clips.length; i++) {
+      final clip = clips[i];
+      // Text in a crossfade belongs to the clip that is appearing.
+      final oldEnd =
+          oldStart +
+          clip.durationUs -
+          (i + 1 < clips.length ? clips[i + 1].fadeUs : 0);
       final from = text.startUs > oldStart ? text.startUs : oldStart;
       final to = text.endUs < oldEnd ? text.endUs : oldEnd;
       if (from < to) {
@@ -61,6 +68,7 @@ extension Timeline on EditDoc {
         final srcTo = clip.inUs + ((to - oldStart) * clip.speed).round();
         var newStart = 0;
         for (final other in next.clips) {
+          newStart -= other.fadeUs;
           if (_sameFootage(clip, other)) {
             final a = srcFrom > other.inUs ? srcFrom : other.inUs;
             final b = srcTo < other.outUs ? srcTo : other.outUs;
@@ -102,9 +110,19 @@ extension Timeline on EditDoc {
         'Move the playhead further from the edge of the clip to split it.',
       );
     }
+    final into = timeUs - clipStartUs(content.index);
+    final next = content.index + 1 < clips.length
+        ? clips[content.index + 1].fadeUs
+        : 0;
+    if ((clip.fadeUs > 0 && into < clip.fadeUs + kMinClipUs) ||
+        (next > 0 && into > clip.durationUs - next - kMinClipUs)) {
+      throw const EditException(
+        'Move the playhead away from the crossfade to split the clip.',
+      );
+    }
     return _replace(content.index, [
       clip.copyWith(id: _piece(clip, 1), outUs: content.sourceUs),
-      clip.copyWith(id: _piece(clip, 2), inUs: content.sourceUs),
+      clip.copyWith(id: _piece(clip, 2), inUs: content.sourceUs, fadeUs: 0),
     ]);
   }
 
@@ -150,7 +168,12 @@ extension Timeline on EditDoc {
     void keep(int a, int b) {
       if (b - a >= kMinClipUs) {
         pieces.add(
-          clip.copyWith(id: _piece(clip, pieces.length + 1), inUs: a, outUs: b),
+          clip.copyWith(
+            id: _piece(clip, pieces.length + 1),
+            inUs: a,
+            outUs: b,
+            fadeUs: pieces.isEmpty ? clip.fadeUs : 0,
+          ),
         );
       }
     }

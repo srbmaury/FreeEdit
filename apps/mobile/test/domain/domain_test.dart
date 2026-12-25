@@ -68,6 +68,53 @@ void main() {
     expect((fast.startUs, fast.endUs), (6 * s, 8 * s));
   });
 
+  EditDoc faded(EditDoc doc, int i, int us) =>
+      doc.updateClip(i, (c) => c.copyWith(fadeUs: us));
+
+  test('a crossfade overlaps two clips', () {
+    final doc = faded(two(), 1, 2 * s);
+    expect(doc.durationUs, 14 * s);
+    expect(doc.clipStartUs(1), 8 * s);
+    expect(doc.contentAt(9 * s)!.index, 1);
+    expect(doc.contentAt(9 * s)!.sourceUs, s);
+    expect(
+      EditDoc.fromJson(jsonDecode(jsonEncode(doc.toJson()))).durationUs,
+      14 * s,
+    );
+  });
+
+  test('a crossfade shrinks or goes when its clips change', () {
+    final doc = faded(two(), 1, 2 * s);
+    expect(doc.trim(0, 0, s).clips[1].fadeUs, 900000);
+    expect(doc.trim(0, 0, 150000).clips[1].fadeUs, 0);
+    expect(doc.moveClip(1, 0).clips.map((c) => c.fadeUs), [0, 0]);
+    expect(faded(two(), 0, s).clips[0].fadeUs, 0);
+    expect(faded(two(), 1, 9 * s).clips[1].fadeUs, kMaxFadeUs);
+  });
+
+  test('splitting and quiet sections keep a crossfade in place', () {
+    final doc = faded(two(), 1, 2 * s);
+    final split = doc.splitAt(12 * s);
+    expect(split.clips.map((c) => c.fadeUs), [0, 2 * s, 0]);
+    expect(split.durationUs, 14 * s);
+    expect(() => doc.splitAt(9 * s), throwsA(isA<EditException>()));
+    expect(() => doc.splitAt(7950000), throwsA(isA<EditException>()));
+    final cut = doc.removeFromClip(1, [(start: 3 * s, end: 4 * s)]);
+    expect(cut.clips.map((c) => c.fadeUs), [0, 2 * s, 0]);
+  });
+
+  test('text follows its footage when a crossfade is added', () {
+    const text = TextItem(id: 't', text: 'Hi', startUs: 11 * s, endUs: 13 * s);
+    final doc = two().copyWith(texts: [text]);
+    final moved = faded(doc, 1, 2 * s);
+    expect(
+      (moved.texts.single.startUs, moved.texts.single.endUs),
+      (9 * s, 11 * s),
+    );
+    final back = faded(moved, 1, 0).texts.single;
+    expect((back.startUs, back.endUs), (11 * s, 13 * s));
+  });
+
   test('removing quiet sections leaves the rest in order', () {
     final doc = two().removeFromClip(0, [
       (start: 6 * s, end: 7 * s),

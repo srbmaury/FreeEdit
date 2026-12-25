@@ -246,6 +246,8 @@ class PlanClip {
     required this.inUs,
     required this.outUs,
     required this.speed,
+    required this.fadeUs,
+    required this.hasAudio,
     required this.volume,
     this.noiseKept,
     required this.look,
@@ -261,6 +263,11 @@ class PlanClip {
   int outUs;
 
   double speed;
+
+  /// How long this clip overlaps the one before it while they blend.
+  int fadeUs;
+
+  bool hasAudio;
 
   double volume;
 
@@ -278,6 +285,8 @@ class PlanClip {
       inUs,
       outUs,
       speed,
+      fadeUs,
+      hasAudio,
       volume,
       noiseKept,
       look,
@@ -297,10 +306,12 @@ class PlanClip {
       inUs: result[2]! as int,
       outUs: result[3]! as int,
       speed: result[4]! as double,
-      volume: result[5]! as double,
-      noiseKept: result[6] as double?,
-      look: result[7]! as String,
-      lookIntensity: result[8]! as double,
+      fadeUs: result[5]! as int,
+      hasAudio: result[6]! as bool,
+      volume: result[7]! as double,
+      noiseKept: result[8] as double?,
+      look: result[9]! as String,
+      lookIntensity: result[10]! as double,
     );
   }
 
@@ -318,6 +329,8 @@ class PlanClip {
         _deepEquals(inUs, other.inUs) &&
         _deepEquals(outUs, other.outUs) &&
         _deepEquals(speed, other.speed) &&
+        _deepEquals(fadeUs, other.fadeUs) &&
+        _deepEquals(hasAudio, other.hasAudio) &&
         _deepEquals(volume, other.volume) &&
         _deepEquals(noiseKept, other.noiseKept) &&
         _deepEquals(look, other.look) &&
@@ -330,7 +343,7 @@ class PlanClip {
 
   @override
   String toString() {
-    return 'PlanClip(uri: $uri, sourceDurationUs: $sourceDurationUs, inUs: $inUs, outUs: $outUs, speed: $speed, volume: $volume, noiseKept: $noiseKept, look: $look, lookIntensity: $lookIntensity)';
+    return 'PlanClip(uri: $uri, sourceDurationUs: $sourceDurationUs, inUs: $inUs, outUs: $outUs, speed: $speed, fadeUs: $fadeUs, hasAudio: $hasAudio, volume: $volume, noiseKept: $noiseKept, look: $look, lookIntensity: $lookIntensity)';
   }
 }
 
@@ -742,6 +755,53 @@ class ExportStatus {
   }
 }
 
+class PreviewTextures {
+  PreviewTextures({required this.picture, required this.fading});
+
+  int picture;
+
+  /// The clip that is disappearing in a crossfade.
+  int fading;
+
+  List<Object?> _toList() {
+    return <Object?>[picture, fading];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PreviewTextures decode(Object result) {
+    result as List<Object?>;
+    return PreviewTextures(
+      picture: result[0]! as int,
+      fading: result[1]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PreviewTextures || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(picture, other.picture) &&
+        _deepEquals(fading, other.fading);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PreviewTextures(picture: $picture, fading: $fading)';
+  }
+}
+
 class PreviewState {
   PreviewState({
     required this.positionUs,
@@ -749,6 +809,7 @@ class PreviewState {
     required this.buffering,
     required this.ended,
     this.error,
+    this.fade = 0,
   });
 
   int positionUs;
@@ -761,8 +822,11 @@ class PreviewState {
 
   String? error;
 
+  /// How much of the fading texture to show, from 0 to 1.
+  double fade;
+
   List<Object?> _toList() {
-    return <Object?>[positionUs, playing, buffering, ended, error];
+    return <Object?>[positionUs, playing, buffering, ended, error, fade];
   }
 
   Object encode() {
@@ -777,6 +841,7 @@ class PreviewState {
       buffering: result[2]! as bool,
       ended: result[3]! as bool,
       error: result[4] as String?,
+      fade: result[5]! as double,
     );
   }
 
@@ -793,7 +858,8 @@ class PreviewState {
         _deepEquals(playing, other.playing) &&
         _deepEquals(buffering, other.buffering) &&
         _deepEquals(ended, other.ended) &&
-        _deepEquals(error, other.error);
+        _deepEquals(error, other.error) &&
+        _deepEquals(fade, other.fade);
   }
 
   @override
@@ -802,7 +868,7 @@ class PreviewState {
 
   @override
   String toString() {
-    return 'PreviewState(positionUs: $positionUs, playing: $playing, buffering: $buffering, ended: $ended, error: $error)';
+    return 'PreviewState(positionUs: $positionUs, playing: $playing, buffering: $buffering, ended: $ended, error: $error, fade: $fade)';
   }
 }
 
@@ -843,8 +909,11 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is ExportStatus) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewState) {
+    } else if (value is PreviewTextures) {
       buffer.putUint8(139);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewState) {
+      buffer.putUint8(140);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -877,6 +946,8 @@ class _PigeonCodec extends StandardMessageCodec {
       case 138:
         return ExportStatus.decode(readValue(buffer)!);
       case 139:
+        return PreviewTextures.decode(readValue(buffer)!);
+      case 140:
         return PreviewState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1027,7 +1098,7 @@ class MediaHost {
     return pigeonVar_replyValue! as Float64List;
   }
 
-  Future<int> createPreview() async {
+  Future<PreviewTextures> createPreview() async {
     final pigeonVar_channelName =
         'dev.flutter.pigeon.freeedit.MediaHost.createPreview$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
@@ -1042,7 +1113,7 @@ class MediaHost {
       pigeonVar_channelName,
       isNullValid: false,
     );
-    return pigeonVar_replyValue! as int;
+    return pigeonVar_replyValue! as PreviewTextures;
   }
 
   Future<void> setPreview(EditPlan plan, int positionUs) async {

@@ -1,6 +1,7 @@
 // Exercises the real Android engine. Run with tool/device_tests.sh.
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -188,6 +189,58 @@ void main() {
     expect(await level(NoiseRemoval.natural, speed: 2), lessThan(before - 10));
   });
 
+  /// Red and blue (0..255) in the middle of the keyframe nearest [timeUs].
+  Future<({int red, int blue})> colour(String uri, int timeUs) async {
+    final path = (await host.thumbnails(uri, [timeUs], 96)).single;
+    final codec = await ui.instantiateImageCodec(File(path).readAsBytesSync());
+    final image = (await codec.getNextFrame()).image;
+    final data = (await image.toByteData())!;
+    final at = (image.height ~/ 2 * image.width + image.width ~/ 2) * 4;
+    return (red: data.getUint8(at), blue: data.getUint8(at + 2));
+  }
+
+  EditDoc fade(EditDoc doc, int index, int us) =>
+      doc.updateClip(index, (c) => c.copyWith(fadeUs: us));
+
+  testWidgets('crossfades picture and sound', (_) async {
+    final doc = fade(await open(['red.mp4', 'blue.mp4']), 1, 2 * s);
+    expect(doc.durationUs, 6 * s);
+    final e = await export(doc);
+    expectDone(e, doc, width: 640, height: 360);
+    final colours = [
+      for (final t in [1, 3, 5]) await colour(e.outputUri!, t * s),
+    ];
+    final db = await host.loudness(e.outputUri!, kLoudnessWindowUs);
+    double level(double t) => db[(t * s) ~/ kLoudnessWindowUs];
+    expect(colours.first.red, greaterThan(200));
+    expect(colours.first.blue, lessThan(40));
+    expect(colours[1].red, closeTo(127, 25));
+    expect(colours[1].blue, closeTo(127, 25));
+    expect(colours.last.blue, greaterThan(200));
+    expect(colours.last.red, lessThan(40));
+    // The first clip's tone fades to nothing over the second, silent one.
+    expect(level(3), closeTo(level(1) - 6, 1));
+    expect(level(3.5), closeTo(level(1) - 12, 1.5));
+    expect(level(5), lessThan(-60));
+  });
+
+  testWidgets('crossfades clips of every kind', (_) async {
+    var doc = await open(['red.mp4', 'silent.mp4', 'portrait.mp4', 'blue.mp4']);
+    doc = doc.updateClip(2, (c) => c.copyWith(speed: 2, volume: .5));
+    // A cut in the middle, and a fast clip that fades at both ends.
+    doc = fade(fade(doc, 1, 1 * s), 3, 700000);
+    doc = doc.copyWith(
+      texts: [TextItem(id: 't', text: 'Hi', startUs: 3 * s, endUs: 5 * s)],
+    );
+    expectDone(await export(doc), doc, width: 640, height: 360);
+    expectDone(await export(doc, audioOnly: true), doc);
+  });
+
+  testWidgets('crossfades recordings that are only sound', (_) async {
+    final doc = fade(await open(['voice.m4a', 'voice.m4a']), 1, 1 * s);
+    expectDone(await export(doc, audioOnly: true), doc);
+  });
+
   testWidgets('saves only the sound', (_) async {
     final doc = await open(['talk.mp4']);
     expectDone(await export(doc, audioOnly: true), doc);
@@ -231,23 +284,57 @@ void main() {
     expect(e.errorCode, 'missing');
   });
 
-  testWidgets('previews, seeks and plays to the end', (_) async {
-    final doc = (await open(['talk.mp4', 'portrait.mp4']))
-        .updateAllClips((c) => c.copyWith(noise: NoiseRemoval.natural));
+  Future<List<PreviewState>> playToEnd(EditDoc doc, List<int> seeks) async {
     await host.createPreview();
     final states = <PreviewState>[];
     final sub = engine.previewStates.listen(states.add);
     await host.setPreview(MediaEngine.plan(doc), 0);
-    await host.seek(doc.durationUs - 1500000);
+    for (final at in seeks) {
+      await host.seek(at);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
     await host.play();
     final until = DateTime.now().add(const Duration(seconds: 20));
     while (!states.any((p) => p.ended || p.error != null) &&
         DateTime.now().isBefore(until)) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     }
+    // Playing again starts over.
+    final played = states.length;
+    await host.play();
+    await Future<void>.delayed(const Duration(seconds: 1));
+    final again = states.skip(played).toList();
     await sub.cancel();
     await host.releasePreview();
     expect(states.map((p) => p.error).nonNulls, isEmpty);
     expect(states.any((p) => p.ended), true);
+    expect(states[played - 1].positionUs, closeTo(doc.durationUs, 150000));
+    expect(again.any((p) => p.playing && p.positionUs < 1 * s), true);
+    return states;
+  }
+
+  testWidgets('previews, seeks and plays to the end', (_) async {
+    final doc = (await open(['talk.mp4', 'portrait.mp4']))
+        .updateAllClips((c) => c.copyWith(noise: NoiseRemoval.natural));
+    await playToEnd(doc, [doc.durationUs - 1500000]);
+  });
+
+  testWidgets('previews through a crossfade', (_) async {
+    final doc = fade(await open(['red.mp4', 'silent.mp4']), 1, 1 * s);
+    final states = await playToEnd(doc, [
+      3500000,
+      1 * s,
+      2500000,
+      3500000,
+      1 * s,
+      2500000,
+    ]);
+    // It fades from the first clip to the second between 3 and 4 seconds.
+    for (final p in states) {
+      final expected = p.positionUs < 3 * s || p.positionUs >= 4 * s
+          ? 0.0
+          : 1 - (p.positionUs - 3 * s) / s;
+      expect(p.fade, closeTo(expected, .02), reason: '${p.positionUs}');
+    }
   });
 }

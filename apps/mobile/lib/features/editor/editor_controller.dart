@@ -7,6 +7,7 @@ import '../../app/providers.dart';
 import '../../domain/history.dart';
 import '../../domain/project.dart';
 import '../../domain/timeline.dart';
+import '../../services/media/media_api.g.dart' show PreviewTextures;
 import '../../services/media/media_engine.dart';
 
 @immutable
@@ -21,7 +22,7 @@ class EditorState {
     this.canUndo = false,
     this.canRedo = false,
     this.missing = const [],
-    this.textureId,
+    this.textures,
   });
 
   final bool loading;
@@ -35,7 +36,7 @@ class EditorState {
   final bool canUndo;
   final bool canRedo;
   final List<MediaSource> missing;
-  final int? textureId;
+  final PreviewTextures? textures;
 
   EditDoc get shown => draft ?? doc;
   Clip get clip => shown.clips[selected];
@@ -49,7 +50,7 @@ class EditorState {
     bool? canUndo,
     bool? canRedo,
     List<MediaSource>? missing,
-    int? textureId,
+    PreviewTextures? textures,
   }) => EditorState(
     loading: loading ?? this.loading,
     error: error,
@@ -60,7 +61,7 @@ class EditorState {
     canUndo: canUndo ?? this.canUndo,
     canRedo: canRedo ?? this.canRedo,
     missing: missing ?? this.missing,
-    textureId: textureId ?? this.textureId,
+    textures: textures ?? this.textures,
   );
 }
 
@@ -104,13 +105,13 @@ class EditorController extends Notifier<EditorState> {
         return;
       }
       _history = History(project.doc);
-      final texture = await _media.host.createPreview();
+      final textures = await _media.host.createPreview();
       if (!ref.mounted) return;
       state = EditorState(
         loading: false,
         name: project.name,
         doc: project.doc,
-        textureId: texture,
+        textures: textures,
       );
       await checkMedia();
     } catch (e) {
@@ -271,6 +272,7 @@ class EditorController extends Notifier<EditorState> {
       buffering: p.buffering,
       ended: false,
       error: p.error,
+      fade: p.fade,
     );
     unawaited(_media.host.seek(at));
   }

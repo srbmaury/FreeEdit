@@ -15,10 +15,14 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Effect
 import androidx.media3.common.MediaItem
+import androidx.media3.common.OverlaySettings
 import androidx.media3.common.SpeedParameters
+import androidx.media3.common.VideoCompositorSettings
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.ChannelMixingAudioProcessor
 import androidx.media3.common.audio.ChannelMixingMatrix
+import androidx.media3.common.audio.DefaultGainProvider
+import androidx.media3.common.audio.GainProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
@@ -28,33 +32,190 @@ import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
+import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
+
+class ClipEnds(val composition: Composition, val fades: List<Fade>) {
+    /** [offsetUs] is where this fade begins in [composition]. */
+    class Fade(val startUs: Long, val lengthUs: Long, val offsetUs: Long)
+
+    /** Where [composition] should be when the project is at [us]. */
+    fun at(us: Long): Long {
+        val fade = fades.firstOrNull { us < it.startUs + it.lengthUs } ?: fades.last()
+        return fade.offsetUs + (us - fade.startUs).coerceIn(0, fade.lengthUs - 1)
+    }
+}
 
 /** Turns an edit plan into the one Media3 composition used by both preview and export. */
 @OptIn(UnstableApi::class, ExperimentalApi::class)
 object PlanBuilder {
-    fun build(context: Context, plan: EditPlan, audioOnly: Boolean = false, maxFps: Int? = null): Composition {
+    /** With [preview], [FadePreview] shows the clips that are disappearing instead. */
+    fun build(
+        context: Context,
+        plan: EditPlan,
+        audioOnly: Boolean = false,
+        maxFps: Int? = null,
+        preview: Boolean = false,
+    ): Composition {
         require(plan.clips.isNotEmpty()) { "Nothing to play" }
         val video = plan.hasVideo && !audioOnly
         val tracks = buildSet {
             if (video) add(C.TRACK_TYPE_VIDEO)
             if (plan.hasAudio || !video) add(C.TRACK_TYPE_AUDIO)
         }
-        val sequence = EditedMediaItemSequence.Builder(tracks)
-            .addItems(plan.clips.map { item(context, it, plan, video, C.TRACK_TYPE_AUDIO in tracks, maxFps) })
-            .build()
+        val sequences = if (plan.crossfades) {
+            crossfaded(context, plan, video, C.TRACK_TYPE_AUDIO in tracks, maxFps, preview)
+        } else {
+            listOf(
+                EditedMediaItemSequence.Builder(tracks)
+                    .addItems(plan.clips.map { item(context, it, plan, video, C.TRACK_TYPE_AUDIO in tracks, maxFps) })
+                    .build()
+            )
+        }
         val overlays: List<Effect> =
             if (video && plan.texts.isNotEmpty()) listOf(OverlayEffect(listOf(TextLayer(plan.texts))))
             else emptyList()
-        return Composition.Builder(sequence)
+        return Composition.Builder(sequences)
             .setEffects(Effects(emptyList(), overlays))
-            .apply { if (video) setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL) }
+            .apply {
+                if (video) setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+                if (video && plan.crossfades && !preview) setVideoCompositorSettings(Blend(plan.clips))
+            }
             .build()
+    }
+
+    val EditPlan.crossfades get() = clips.any { it.fadeUs > 0 }
+
+    /**
+     * Picture: the first track never stops, and the second only holds the end of
+     * each clip that is fading out. Sound: whole clips alternate between two
+     * tracks, so nothing is cut where a fade begins.
+     */
+    private fun crossfaded(
+        context: Context,
+        plan: EditPlan,
+        video: Boolean,
+        audio: Boolean,
+        maxFps: Int?,
+        preview: Boolean,
+    ): List<EditedMediaItemSequence> {
+        val result = mutableListOf<EditedMediaItemSequence>()
+        val clips = plan.clips
+        fun fadeOut(i: Int) = clips.getOrNull(i + 1)?.fadeUs ?: 0L
+        if (video) {
+            val main = Track(C.TRACK_TYPE_VIDEO)
+            val tails = Track(C.TRACK_TYPE_VIDEO)
+            var start = 0L
+            clips.forEachIndexed { i, clip ->
+                val end = start + clip.lengthUs - fadeOut(i)
+                val split = clip.outUs - (fadeOut(i) * clip.speed).roundToLong()
+                main.add(item(context, clip.copy(outUs = split), plan, true, false, maxFps), start, end)
+                if (fadeOut(i) > 0) {
+                    tails.add(item(context, clip.copy(inUs = split), plan, true, false, maxFps), end, end + fadeOut(i))
+                }
+                start = end
+            }
+            result += main.build(start)
+            if (!preview) result += tails.build(start)
+        }
+        if (audio) {
+            val tracks = List(2) { Track(C.TRACK_TYPE_AUDIO) }
+            var start = 0L
+            var on = 0
+            clips.forEachIndexed { i, clip ->
+                if (clip.fadeUs > 0) on = 1 - on
+                val end = start + clip.lengthUs
+                if (clip.hasAudio) {
+                    tracks[on].add(item(context, clip, plan, false, true, maxFps, fadeOut(i)), start, end)
+                }
+                start = end - fadeOut(i)
+            }
+            tracks.filter { it.used }.forEach { result += it.build(start) }
+        }
+        return result
+    }
+
+    /** The end of every clip that fades into the next one, one after another. */
+    fun clipEnds(context: Context, plan: EditPlan): ClipEnds? {
+        if (!plan.hasVideo || !plan.crossfades) return null
+        val fades = mutableListOf<ClipEnds.Fade>()
+        val items = mutableListOf<EditedMediaItem>()
+        val texts = mutableListOf<PlanText>()
+        var end = 0L
+        var offset = 0L
+        plan.clips.forEachIndexed { i, clip ->
+            end += clip.lengthUs - clip.fadeUs
+            val fade = plan.clips.getOrNull(i + 1)?.fadeUs ?: 0L
+            if (fade == 0L) return@forEachIndexed
+            val start = end - fade
+            val split = clip.outUs - (fade * clip.speed).roundToLong()
+            items += item(context, clip.copy(inUs = split), plan, true, false, null)
+            plan.texts.filter { it.startUs < end && it.endUs > start }.mapTo(texts) {
+                it.copy(
+                    startUs = maxOf(it.startUs, start) - start + offset,
+                    endUs = minOf(it.endUs, end) - start + offset,
+                )
+            }
+            fades += ClipEnds.Fade(start, fade, offset)
+            offset += fade
+        }
+        val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO)).addItems(items).build()
+        val overlays: List<Effect> = if (texts.isEmpty()) emptyList() else listOf(OverlayEffect(listOf(TextLayer(texts))))
+        val composition = Composition.Builder(sequence)
+            .setEffects(Effects(emptyList(), overlays))
+            .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
+            .build()
+        return ClipEnds(composition, fades)
+    }
+
+    private val PlanClip.lengthUs get() = ((outUs - inUs) / speed).roundToLong()
+
+    /** A sequence that fills the time between its items. */
+    private class Track(type: Int) {
+        private val sequence = EditedMediaItemSequence.Builder(setOf(type))
+        private var at = 0L
+        var used = false
+            private set
+
+        fun add(item: EditedMediaItem, start: Long, end: Long) {
+            if (start > at) sequence.addGap(start - at)
+            sequence.addItem(item)
+            at = end
+            used = true
+        }
+
+        fun build(until: Long): EditedMediaItemSequence {
+            if (until > at) sequence.addGap(until - at)
+            return sequence.build()
+        }
+    }
+
+    /** Lets the end of a clip fade away over the start of the next one. */
+    private class Blend(clips: List<PlanClip>) : VideoCompositorSettings {
+        private val fades = buildList {
+            var start = 0L
+            clips.forEach { clip ->
+                start -= clip.fadeUs
+                if (clip.fadeUs > 0) add(start to clip.fadeUs)
+                start += clip.lengthUs
+            }
+        }
+
+        override fun getOutputSize(inputSizes: List<Size>) = inputSizes.first()
+
+        override fun getOverlaySettings(inputId: Int, presentationTimeUs: Long): OverlaySettings {
+            val fade = fades.lastOrNull { presentationTimeUs >= it.first }
+            val appeared = if (fade == null) 1f
+            else ((presentationTimeUs - fade.first).toFloat() / fade.second).coerceIn(0f, 1f)
+            // The first input is drawn on top of the second.
+            return StaticOverlaySettings.Builder().setAlphaScale(if (inputId == 0) appeared else 1f).build()
+        }
     }
 
     private fun item(
@@ -64,6 +225,7 @@ object PlanBuilder {
         video: Boolean,
         audio: Boolean,
         maxFps: Int?,
+        fadeOutUs: Long = 0,
     ): EditedMediaItem {
         val media = MediaItem.Builder()
             .setUri(Uri.parse(clip.uri))
@@ -81,6 +243,9 @@ object PlanBuilder {
                 add(NoiseProcessor(context.applicationContext, noise.toFloat()))
             }
             if (audio && clip.volume != 1.0) add(gain(clip.volume.toFloat()))
+            if (audio && plan.crossfades && clip.fadeUs + fadeOutUs > 0) {
+                add(GainProcessor(fades(clip.fadeUs, fadeOutUs, clip.lengthUs)))
+            }
         }
         val picture = buildList<Effect> {
             if (video) {
@@ -106,6 +271,11 @@ object PlanBuilder {
             }
             .build()
     }
+
+    private fun fades(inUs: Long, outUs: Long, lengthUs: Long) = DefaultGainProvider.Builder(1f).apply {
+        if (inUs > 0) addFadeAt(0, inUs, DefaultGainProvider.FADE_IN_LINEAR)
+        if (outUs > 0) addFadeAt(lengthUs - outUs, outUs, DefaultGainProvider.FADE_OUT_LINEAR)
+    }.build()
 
     private class ConstantSpeed(private val value: Float) : SpeedProvider {
         override fun getSpeed(timeUs: Long) = value

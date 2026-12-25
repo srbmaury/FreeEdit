@@ -3,8 +3,8 @@
 | Feature | Web | Android |
 |---|---|---|
 | Trim, split, delete, undo and redo | Yes | Yes |
-| Join clips | Up to 8 matching clips | Up to 20 at a time, any mix of sizes; cuts only |
-| Crossfades | Yes | No |
+| Join clips | Up to 8 matching clips | Up to 20 at a time, any mix of sizes |
+| Crossfades | Up to 2 seconds | Up to 2 seconds |
 | Speed 0.25×–4×, pitch kept | Per time range | Per clip (split first) |
 | Volume and mute | Per time range | Per clip |
 | Canvas ratio | Yes | Original, 16:9, 9:16, 1:1, 4:5; fit or fill |

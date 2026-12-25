@@ -21,6 +21,7 @@ class TimelineView extends ConsumerStatefulWidget {
     super.key,
     required this.projectId,
     required this.onText,
+    required this.onJoin,
     this.compact = false,
   });
 
@@ -29,6 +30,9 @@ class TimelineView extends ConsumerStatefulWidget {
   /// Leaves out the controls while a tool needs the room.
   final bool compact;
   final ValueChanged<TextItem?> onText;
+
+  /// Called with the clip after the join that was tapped.
+  final ValueChanged<int> onJoin;
 
   @override
   ConsumerState<TimelineView> createState() => _TimelineViewState();
@@ -231,12 +235,20 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         ),
       ),
     ];
-    var start = 0;
+    final joins = <Widget>[];
     for (var i = 0; i < doc.clips.length; i++) {
       final clip = doc.clips[i];
       final source = doc.source(clip);
-      final left = _x(start), width = _x(clip.durationUs);
-      start += clip.durationUs;
+      final left = _x(doc.clipStartUs(i)), width = _x(clip.durationUs);
+      if (i > 0 && left >= from && left <= to) {
+        final fade = _x(clip.fadeUs);
+        // Short clips have no room for a button unless they already blend.
+        if (fade > 0 || math.min(width, _x(doc.clips[i - 1].durationUs)) > 72) {
+          joins.addAll(
+            _join(i, half + left, fade, videoTop, textTop - videoTop - _gap),
+          );
+        }
+      }
       if (left > to || left + width < from) continue;
       final selected = i == state.selected;
       if (source.hasVideo) {
@@ -306,6 +318,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         ),
       );
     }
+    children.addAll(joins);
     for (final t in doc.texts) {
       final left = _x(t.startUs), width = _x(t.endUs - t.startUs);
       if (left > to || left + width < from) continue;
@@ -336,6 +349,50 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
       );
     }
     return Stack(clipBehavior: ui.Clip.none, children: children);
+  }
+
+  /// Shades the part where two clips blend, and opens the transition.
+  Iterable<Widget> _join(
+    int index,
+    double left,
+    double fade,
+    double top,
+    double height,
+  ) sync* {
+    if (fade > 0) {
+      yield Positioned(
+        left: left,
+        width: fade,
+        top: top,
+        height: height,
+        child: const IgnorePointer(child: ColoredBox(color: Color(0x66000000))),
+      );
+    }
+    yield Positioned(
+      left: left + fade / 2 - 24,
+      width: 48,
+      top: top + height / 2 - 24,
+      height: 48,
+      child: IconButton(
+        tooltip: 'Transition between clips $index and ${index + 1}',
+        onPressed: () => widget.onJoin(index),
+        icon: DecoratedBox(
+          decoration: BoxDecoration(
+            color: fade > 0 ? context.fe.selected : context.fe.surface,
+            shape: BoxShape.circle,
+            border: Border.all(color: context.fe.muted),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: Icon(
+              Icons.compare,
+              size: 16,
+              color: fade > 0 ? context.fe.surface : context.fe.text,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Iterable<Widget> _thumbs(
