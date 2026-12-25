@@ -32,7 +32,16 @@ final class MediaPickers: NSObject {
       opened = { done.resume(returning: $0) }
       top.present(picker, animated: true)
     }
-    return try urls.map { try MediaPickers.keep($0, name: $0.lastPathComponent) }
+    return try await Task.detached(priority: .userInitiated) {
+      var files: [PickedFile] = []
+      do {
+        for url in urls { files.append(try MediaPickers.keep(url, name: url.lastPathComponent)) }
+        return files
+      } catch {
+        for file in files { MediaHostImpl.delete(file.uri) }
+        throw error
+      }
+    }.value
   }
 
   private func videos(from top: UIViewController, multiple: Bool) async throws -> [PickedFile] {
@@ -85,7 +94,32 @@ final class MediaPickers: NSObject {
       do {
         try FileManager.default.moveItem(at: url, to: target)
       } catch {
-        try FileManager.default.copyItem(at: url, to: target)
+        let size = MediaFiles.size(url)
+        let reserve: Int64 = 50_000_000
+        guard MediaHostImpl.freeSpace() >= reserve,
+          size <= MediaHostImpl.freeSpace() - reserve else {
+          throw mediaError("storage", "Not enough storage to import this file.")
+        }
+        guard FileManager.default.createFile(atPath: target.path, contents: nil) else {
+          throw mediaError("storage", "Could not create media copy.")
+        }
+        let input = try FileHandle(forReadingFrom: url)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: target)
+        defer { try? output.close() }
+        var copied: Int64 = 0
+        var checked: Int64 = 0
+        while let data = try input.read(upToCount: 256 * 1024), !data.isEmpty {
+          if copied == 0 || copied - checked >= 16 * 1024 * 1024 {
+            guard MediaHostImpl.freeSpace() >= reserve + Int64(data.count) else {
+              throw mediaError("storage", "Not enough storage to import this file.")
+            }
+            checked = copied
+          }
+          try output.write(contentsOf: data)
+          copied += Int64(data.count)
+        }
+        guard copied == size else { throw mediaError("storage", "Media copy was incomplete.") }
       }
     } catch {
       try? FileManager.default.removeItem(at: folder)
