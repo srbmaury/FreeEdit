@@ -8,7 +8,23 @@ final class SpeechEngine {
   private final class Job {
     private let lock = NSLock()
     private var done: CheckedContinuation<Void, Error>?
-    var file: AVAudioFile?
+    private var file: AVAudioFile?
+    func write(_ sound: AVAudioPCMBuffer, to url: URL) throws {
+      lock.lock(); defer { lock.unlock() }
+      guard done != nil else { return }
+      if file == nil {
+        file = try AVAudioFile(forWriting: url, settings: [
+          AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sound.format.sampleRate,
+          AVNumberOfChannelsKey: sound.format.channelCount, AVLinearPCMBitDepthKey: 16,
+          AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+        ], commonFormat: sound.format.commonFormat, interleaved: sound.format.isInterleaved)
+      }
+      try file?.write(from: sound)
+    }
+    func end(_ error: Error) {
+      lock.lock(); let hasFile = file != nil; lock.unlock()
+      finish(hasFile ? .success(()) : .failure(error))
+    }
 
     init(_ done: CheckedContinuation<Void, Error>) { self.done = done }
 
@@ -16,6 +32,7 @@ final class SpeechEngine {
       lock.lock()
       let waiting = done
       done = nil
+      file = nil
       lock.unlock()
       waiting?.resume(with: result)
     }
@@ -62,19 +79,9 @@ final class SpeechEngine {
         synthesizer.write(utterance) { buffer in
           guard let sound = buffer as? AVAudioPCMBuffer else { return job.finish(.failure(failed)) }
           // An empty buffer means the end.
-          if sound.frameLength == 0 { return job.finish(job.file == nil ? .failure(failed) : .success(())) }
+          if sound.frameLength == 0 { return job.end(failed) }
           do {
-            if job.file == nil {
-              job.file = try AVAudioFile(
-                forWriting: file,
-                settings: [
-                  AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: sound.format.sampleRate,
-                  AVNumberOfChannelsKey: sound.format.channelCount, AVLinearPCMBitDepthKey: 16,
-                  AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
-                ],
-                commonFormat: sound.format.commonFormat, interleaved: sound.format.isInterleaved)
-            }
-            try job.file?.write(from: sound)
+            try job.write(sound, to: file)
           } catch {
             job.finish(.failure(failed))
           }
@@ -84,9 +91,7 @@ final class SpeechEngine {
           if self?.current === job { self?.stop() }
         }
       }
-      current?.file = nil  // Closes it.
     } catch {
-      current?.file = nil
       try? FileManager.default.removeItem(at: file)
       throw error
     }
