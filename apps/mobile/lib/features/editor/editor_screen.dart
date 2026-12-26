@@ -53,6 +53,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   int _opened = 0;
   final _guard = PanelGuard();
 
+  /// Turning the phone moves the open tool, and it must keep its unsaved work.
+  final _panelKey = GlobalKey();
+
   EditorController get _editor =>
       ref.read(editorProvider(widget.projectId).notifier);
 
@@ -340,7 +343,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         // Little is left when the keyboard is open or the phone is sideways.
         if (height > 380) timeline,
         Flexible(
-          child: PanelScope(guard: _guard, child: _panel(_tool!)),
+          child: PanelScope(
+            key: _panelKey,
+            guard: _guard,
+            child: _panel(_tool!),
+          ),
         ),
       ],
     );

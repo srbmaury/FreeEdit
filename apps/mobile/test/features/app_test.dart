@@ -843,6 +843,25 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('turning the phone keeps what isn’t applied yet', (tester) async {
+    addTearDown(tester.view.reset);
+    await openTool(tester, 'presenter');
+    await tester.tap(find.text('Choose a video'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Circle'));
+    await tester.pumpAndSettle();
+    final upright = tester.view.physicalSize;
+    for (final size in [upright.flipped, upright]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a video'), findsNothing);
+    }
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).presenter!.shape, PresenterShape.circle);
+    await finish(tester);
+  });
+
   testWidgets('the background is blurred or gets a color', (tester) async {
     await openTool(tester, 'background');
     await tester.tap(find.widgetWithText(ChoiceChip, 'Blur'));

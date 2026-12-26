@@ -61,8 +61,11 @@ internal class VideoFrames(context: Context, uri: String) {
             val h = format.getInteger(MediaFormat.KEY_HEIGHT)
             width = if (turned) h else w
             height = if (turned) w else h
-            if (Build.VERSION.SDK_INT >= 31) {
-                // HDR recordings are converted to ordinary colors, where the phone can.
+            val transfer = format.getInteger(MediaFormat.KEY_COLOR_TRANSFER, 0)
+            val hdr = transfer == MediaFormat.COLOR_TRANSFER_HLG || transfer == MediaFormat.COLOR_TRANSFER_ST2084
+            if (hdr && Build.VERSION.SDK_INT >= 31) {
+                // Converted to ordinary colors, where the phone can. Asking this for
+                // other recordings makes some decoders stop after a second.
                 format.setInteger(MediaFormat.KEY_COLOR_TRANSFER_REQUEST, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
             }
             val texture = SurfaceTexture(texture).also { pictures = it }
