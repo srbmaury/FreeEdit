@@ -403,6 +403,23 @@ void main() {
     }
   });
 
+  test('a backdrop has its own shape and keeps the picture whole', () {
+    final doc = two().copyWith(
+      backdrop: () => const Backdrop(ratio: CanvasRatio.vertical, padding: .1),
+    );
+    expect(doc.canvas, (width: 1920, height: 1080));
+    expect(doc.outputFor(720), (width: 720, height: 1280));
+    expect(doc.inset.w, closeTo(.8, .001));
+    expect(doc.inset.h * 1280 / (doc.inset.w * 720), closeTo(9 / 16, .01));
+    final saved = EditDoc.fromJson(
+      jsonDecode(jsonEncode(doc.toJson())) as Map<String, Object?>,
+    );
+    expect(saved.backdrop!.ratio, CanvasRatio.vertical);
+    expect(saved.flat.backdrop, null);
+    expect(two().inset, (w: 1.0, h: 1.0));
+    expect(MediaEngine.plan(two()).backdrop, null);
+  });
+
   test('history is bounded and clears redo on a new edit', () {
     final h = History(0, limit: 2)
       ..push(1)

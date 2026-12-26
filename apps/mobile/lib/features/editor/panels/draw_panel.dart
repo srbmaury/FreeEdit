@@ -103,12 +103,11 @@ class _DrawPanelState extends ConsumerState<DrawPanel> {
   void _show() {
     _edit.showDrawing(_mark ?? _blank());
     final result = _result;
-    final view = result.copyWith(
+    final view = result.flat.copyWith(
       marks: [
         for (final m in result.marks)
           if (m.id != _id) m,
       ],
-      zooms: const [],
     );
     if (_changed) {
       _editor.tryOut(result, view: view);

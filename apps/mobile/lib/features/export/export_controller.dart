@@ -49,7 +49,7 @@ class ExportOptions {
 
   int videoBitrate(EditDoc doc) {
     if (audioOnly) return 0;
-    final c = doc.canvasFor(shortSide);
+    final c = doc.outputFor(shortSide);
     return math.max(
       400000,
       (c.width * c.height * fps * quality.bitsPerPixel).round(),

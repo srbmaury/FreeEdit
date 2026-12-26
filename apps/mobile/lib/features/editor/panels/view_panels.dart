@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart' hide Clip;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/providers.dart';
 import '../../../design/widgets.dart';
 import '../../../domain/project.dart';
 import '../../../domain/timeline.dart';
+import '../../../services/media/media_engine.dart';
 import '../editor_controller.dart';
 import 'clip_panels.dart';
 import 'marks_panel.dart';
@@ -87,13 +90,12 @@ class _CropPanelState extends ConsumerState<CropPanel> with _Outlined {
       .withCanvas(ratio: _ratio, fit: _fit);
 
   /// The clip's whole picture, to choose a part of.
-  EditDoc get _whole => _doc.copyWith(
+  EditDoc get _whole => _doc.flat.copyWith(
     clips: [for (final c in _doc.clips) c.copyWith(crop: Crop.none)],
     ratio: CanvasRatio.original,
     fit: FitMode.fit,
     texts: const [],
     marks: const [],
-    zooms: const [],
   );
 
   void _show() {
@@ -329,7 +331,7 @@ class _ZoomPanelState extends ConsumerState<ZoomPanel> with _Outlined {
 
   void _show() {
     final result = _result;
-    final view = _choosing ? result.copyWith(zooms: const []) : null;
+    final view = _choosing ? result.flat : null;
     if (_changed) {
       editor.tryOut(result, view: view);
     } else {
@@ -500,6 +502,120 @@ class _ZoomPanelState extends ConsumerState<ZoomPanel> with _Outlined {
             icon: const Icon(Icons.delete_outline),
             label: const Text('Delete zoom'),
           ),
+      ],
+    );
+  }
+}
+
+const _backdropColors = {
+  0xFF243047: 'Navy',
+  0xFFFFFFFF: 'White',
+  0xFF171717: 'Black',
+  0xFF9CA3AF: 'Gray',
+  0xFF2563EB: 'Blue',
+  0xFF15803D: 'Green',
+  0xFFE7D8C0: 'Sand',
+};
+
+/// Puts the finished picture on a color or a picture.
+class BackdropPanel extends ConsumerWidget {
+  const BackdropPanel(this.projectId, {super.key, required this.onClose});
+  final String projectId;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(editorProvider(projectId));
+    final editor = ref.read(editorProvider(projectId).notifier);
+    final backdrop = state.shown.backdrop;
+    void set(Backdrop? b) => editor.tryOut(
+      ref.read(editorProvider(projectId)).shown.copyWith(backdrop: () => b),
+    );
+    Widget share(
+      String label,
+      double value,
+      double max,
+      Backdrop Function(double) next,
+    ) => LabeledSlider(
+      label: label,
+      value: value,
+      min: 0,
+      max: max,
+      format: (v) => '${(v * 100).round()}%',
+      onChanged: (v) => set(next(v)),
+    );
+    Future<void> pick() async {
+      final host = ref.read(mediaProvider).host;
+      try {
+        final file = (await host.pick(PickKind.image, false)).firstOrNull;
+        if (file == null || !context.mounted) return;
+        final now = ref.read(editorProvider(projectId)).shown.backdrop;
+        set((now ?? const Backdrop()).copyWith(uri: file.uri));
+      } on PlatformException catch (e) {
+        if (context.mounted) showMessage(context, MediaEngine.errorText(e));
+      }
+    }
+
+    return ToolPanel(
+      title: 'Backdrop',
+      onClose: onClose,
+      onApply: state.draft == null ? null : editor.applyDraft,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Put the video on a backdrop'),
+          subtitle: const Text(
+            'Adds space, rounded corners and a shadow around it.',
+          ),
+          value: backdrop != null,
+          onChanged: (v) => set(v ? const Backdrop() : null),
+        ),
+        if (backdrop != null) ...[
+          ChoiceRow(
+            label: 'Shape',
+            options: {for (final r in CanvasRatio.values) r: r.label},
+            value: backdrop.ratio,
+            onChanged: (v) => set(backdrop.copyWith(ratio: v)),
+          ),
+          if (backdrop.uri.isEmpty)
+            ChoiceRow(
+              label: 'Color',
+              options: _backdropColors,
+              value: backdrop.color,
+              onChanged: (v) => set(backdrop.copyWith(color: v)),
+            ),
+          OutlinedButton.icon(
+            onPressed: pick,
+            icon: const Icon(Icons.image_outlined),
+            label: Text(
+              backdrop.uri.isEmpty ? 'Use a picture' : 'Choose another picture',
+            ),
+          ),
+          if (backdrop.uri.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () => set(backdrop.copyWith(uri: '')),
+              icon: const Icon(Icons.format_color_fill),
+              label: const Text('Use a color instead'),
+            ),
+          share(
+            'Space',
+            backdrop.padding,
+            Backdrop.maxPadding,
+            (v) => backdrop.copyWith(padding: v),
+          ),
+          share(
+            'Rounded corners',
+            backdrop.radius,
+            Backdrop.maxRadius,
+            (v) => backdrop.copyWith(radius: v),
+          ),
+          share(
+            'Shadow',
+            backdrop.shadow,
+            Backdrop.maxShadow,
+            (v) => backdrop.copyWith(shadow: v),
+          ),
+        ],
       ],
     );
   }

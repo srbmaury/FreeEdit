@@ -733,6 +733,28 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('a backdrop is added, and hidden while placing shapes', (
+    tester,
+  ) async {
+    await openTool(tester, 'backdrop');
+    await tester.tap(find.text('Put the video on a backdrop'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'White'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.backdrop!.color, 0xFFFFFFFF);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).backdrop!.color, 0xFFFFFFFF);
+    await tester.ensureVisible(find.text('Hide'));
+    await tester.tap(find.text('Hide'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.backdrop, null);
+    await tester.tap(find.byTooltip('Close Hide an area'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.backdrop, isNotNull);
+    await finish(tester);
+  });
+
   testWidgets('a zoom is added, moved and applied', (tester) async {
     await openTool(tester, 'zoom');
     // The preview shows the whole picture while choosing the area.

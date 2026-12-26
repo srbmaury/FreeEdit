@@ -746,6 +746,46 @@ void main() {
     await playToEnd(edit, [3 * s + 200000]);
   });
 
+  testWidgets('puts the picture on a backdrop', (_) async {
+    final doc = (await open(['blue.mp4'])).copyWith(
+      backdrop: () => const Backdrop(
+        ratio: CanvasRatio.square,
+        padding: .1,
+        radius: .25,
+        shadow: .1,
+        color: 0xFFFF0000,
+      ),
+      marks: [
+        Mark(
+          id: id(),
+          kind: MarkKind.black,
+          startUs: 0,
+          endUs: 4 * s,
+          x: .25,
+          y: .5,
+          w: .5,
+          h: 1,
+        ),
+      ],
+    );
+    final e = await export(doc);
+    expectDone(e, doc, width: 360, height: 360);
+    Future<(int, int, int)> at(double x, double y) =>
+        rgb(e.outputUri!, 1 * s, x, y);
+    // The picture is 80% wide and 45% high, in the middle.
+    final (cornerRed, _, cornerBlue) = await at(.02, .02);
+    expect(cornerRed, greaterThan(200));
+    expect(cornerBlue, lessThan(40));
+    expect((await at(.75, .5)).$3, greaterThan(200));
+    final (hiddenRed, _, hiddenBlue) = await at(.25, .5);
+    expect([hiddenRed, hiddenBlue], everyElement(lessThan(40)));
+    // Rounded corners show what is behind, darkened by the shadow.
+    expect((await at(.89, .285)).$3, lessThan(60));
+    expect((await at(.5, .75)).$1, inInclusiveRange(100, 220));
+    expect((await at(.5, .97)).$1, greaterThan(215));
+    await playToEnd(doc, [2 * s]);
+  });
+
   testWidgets('saves only the sound', (_) async {
     final doc = await open(['talk.mp4']);
     expectDone(await export(doc, audioOnly: true), doc);

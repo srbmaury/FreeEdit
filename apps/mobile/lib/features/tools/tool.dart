@@ -8,6 +8,12 @@ enum Tool {
   transitions('Transitions', 'Blend clips together', Icons.compare, 'Video'),
   crop('Crop', 'Change the shape or cut edges', Icons.crop, 'Video'),
   zoom('Zoom', 'Move closer to a detail', Icons.zoom_in, 'Video'),
+  backdrop(
+    'Backdrop',
+    'Color or picture around the video',
+    Icons.filter_frames_outlined,
+    'Video',
+  ),
   speed('Speed', '0.25× to 4×', Icons.speed, 'Video'),
   text('Text', 'Add titles', Icons.title, 'Video'),
   subtitles(

@@ -81,6 +81,7 @@ class MediaEngine implements MediaEvents {
 
   static EditPlan plan(EditDoc doc, {int shortSide = 1080}) {
     final canvas = doc.canvasFor(shortSide);
+    final output = doc.outputFor(shortSide), inset = doc.inset;
     return EditPlan(
       width: canvas.width,
       height: canvas.height,
@@ -144,6 +145,19 @@ class MediaEngine implements MediaEvents {
             endUs: m.endUs,
           ),
       ],
+      backdrop: switch (doc.backdrop) {
+        final b? when doc.hasVideo => PlanBackdrop(
+          width: output.width,
+          height: output.height,
+          insetW: inset.w,
+          insetH: inset.h,
+          radius: b.radius,
+          shadow: b.shadow,
+          color: b.color,
+          uri: b.uri,
+        ),
+        _ => null,
+      },
       zooms: [
         for (final z in doc.zooms)
           PlanZoom(

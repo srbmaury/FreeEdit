@@ -623,6 +623,62 @@ class Zoom {
   }
 }
 
+/// A backdrop around the finished picture. Sizes are fractions of the short
+/// side, like on the web.
+class Backdrop {
+  const Backdrop({
+    this.ratio = CanvasRatio.original,
+    this.padding = .08,
+    this.radius = .03,
+    this.shadow = .03,
+    this.color = 0xFF243047,
+    this.uri = '',
+  });
+
+  static const maxPadding = .25, maxRadius = .25, maxShadow = .1;
+
+  final CanvasRatio ratio;
+  final double padding, radius, shadow;
+  final int color;
+
+  /// The app's own copy of a picture, or empty for just the color.
+  final String uri;
+
+  Backdrop copyWith({
+    CanvasRatio? ratio,
+    double? padding,
+    double? radius,
+    double? shadow,
+    int? color,
+    String? uri,
+  }) => Backdrop(
+    ratio: ratio ?? this.ratio,
+    padding: padding ?? this.padding,
+    radius: radius ?? this.radius,
+    shadow: shadow ?? this.shadow,
+    color: color ?? this.color,
+    uri: uri ?? this.uri,
+  );
+
+  Map<String, Object?> toJson() => {
+    'ratio': ratio.name,
+    'padding': padding,
+    'radius': radius,
+    'shadow': shadow,
+    'color': color,
+    'uri': uri,
+  };
+
+  factory Backdrop.fromJson(Map<String, Object?> j) => Backdrop(
+    ratio: _enum(CanvasRatio.values, j['ratio']),
+    padding: _num(j['padding'], 'padding', 0, maxPadding),
+    radius: _num(j['radius'], 'corners', 0, maxRadius),
+    shadow: _num(j['shadow'], 'shadow', 0, maxShadow),
+    color: _int(j['color'], 'backdrop color'),
+    uri: (j['uri'] ?? '') as String,
+  );
+}
+
 /// Speech made from [text], stored in the app's own folder.
 class Narration {
   const Narration({
@@ -693,6 +749,7 @@ class EditDoc {
     this.levelSpeech = false,
     this.fadeInUs = 0,
     this.fadeOutUs = 0,
+    this.backdrop,
     this.ratio = CanvasRatio.original,
     this.fit = FitMode.fit,
   });
@@ -709,6 +766,7 @@ class EditDoc {
 
   /// How long the sound takes to appear and disappear.
   final int fadeInUs, fadeOutUs;
+  final Backdrop? backdrop;
   final CanvasRatio ratio;
   final FitMode fit;
 
@@ -783,6 +841,33 @@ class EditDoc {
     return (width: _even(c.width * k), height: _even(c.height * k));
   }
 
+  /// The finished picture, with its backdrop.
+  ({int width, int height}) outputFor(int shortSide) {
+    final c = canvasFor(shortSide);
+    final aspect = backdrop?.ratio.value;
+    if (aspect == null || c.width == 0) return c;
+    final short = math.min(c.width, c.height).toDouble();
+    return aspect >= 1
+        ? (width: _even(short * aspect), height: _even(short))
+        : (width: _even(short), height: _even(short / aspect));
+  }
+
+  /// How much of [outputFor] the canvas takes, in its middle.
+  ({double w, double h}) get inset {
+    final b = backdrop;
+    if (b == null || !hasVideo) return (w: 1, h: 1);
+    final c = canvasFor(1080), o = outputFor(1080);
+    final pad = math.min(o.width, o.height) * b.padding;
+    final k = math.min(
+      (o.width - 2 * pad) / c.width,
+      (o.height - 2 * pad) / c.height,
+    );
+    return (w: c.width * k / o.width, h: c.height * k / o.height);
+  }
+
+  /// Without what changes where things are on the preview.
+  EditDoc get flat => copyWith(zooms: const [], backdrop: () => null);
+
   static int _even(double v) => math.max(2, (v / 2).round() * 2);
 
   EditDoc copyWith({
@@ -795,6 +880,7 @@ class EditDoc {
     bool? levelSpeech,
     int? fadeInUs,
     int? fadeOutUs,
+    Backdrop? Function()? backdrop,
     CanvasRatio? ratio,
     FitMode? fit,
   }) => EditDoc(
@@ -807,6 +893,7 @@ class EditDoc {
     levelSpeech: levelSpeech ?? this.levelSpeech,
     fadeInUs: fadeInUs ?? this.fadeInUs,
     fadeOutUs: fadeOutUs ?? this.fadeOutUs,
+    backdrop: backdrop == null ? this.backdrop : backdrop(),
     ratio: ratio ?? this.ratio,
     fit: fit ?? this.fit,
   );
@@ -822,6 +909,7 @@ class EditDoc {
     'levelSpeech': levelSpeech,
     'fadeInUs': fadeInUs,
     'fadeOutUs': fadeOutUs,
+    if (backdrop != null) 'backdrop': backdrop!.toJson(),
     'ratio': ratio.name,
     'fit': fit.name,
   };
@@ -849,6 +937,9 @@ class EditDoc {
         j['fadeOutUs'] ?? 0,
         'fade out',
       ).clamp(0, kMaxSoundFadeUs),
+      backdrop: j['backdrop'] == null
+          ? null
+          : Backdrop.fromJson((j['backdrop'] as Map).cast<String, Object?>()),
       ratio: _enum(CanvasRatio.values, j['ratio']),
       fit: _enum(FitMode.values, j['fit']),
     );

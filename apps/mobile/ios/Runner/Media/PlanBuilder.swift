@@ -106,6 +106,7 @@ enum PlanBuilder {
     _ plan: EditPlan, clips: [PlanFrames.Layer], size: CGSize, frameDuration: CMTime
   ) -> AVMutableVideoComposition {
     let drawing = PlanDrawing(texts: plan.texts, marks: plan.marks, zooms: plan.zooms, size: size)
+    let backdrop = plan.backdrop.map { Backdrop($0, scale: size.width / Double(max(1, plan.width))) }
     var instructions: [PlanFrames] = []
     for (i, layer) in clips.enumerated() {
       let clip = layer.clip
@@ -116,14 +117,14 @@ enum PlanBuilder {
         instructions.append(
           PlanFrames(
             range: CMTimeRange(startUs: from, endUs: to), main: layer, under: under, fill: plan.fill,
-            drawing: drawing))
+            drawing: drawing, backdrop: backdrop))
       }
       if i > 0 { add(layer.startUs, solo, under: clips[i - 1]) }
       add(solo, end, under: nil)
     }
     let result = AVMutableVideoComposition()
     result.customVideoCompositorClass = PlanCompositor.self
-    result.renderSize = size
+    result.renderSize = backdrop?.size ?? size
     result.frameDuration = frameDuration
     // Asks for HDR recordings to be converted to ordinary colours.
     result.colorPrimaries = AVVideoColorPrimaries_ITU_R_709_2

@@ -161,6 +161,7 @@ object PlanBuilder {
             add(ZoomEffect(plan.zooms, toProject))
             addAll(drawings(context, plan.texts, emptyList(), toProject))
         }
+        plan.backdrop?.let { add(BackdropEffect(it)) }
     }
 
     /** Narration that overlaps needs a track each. */

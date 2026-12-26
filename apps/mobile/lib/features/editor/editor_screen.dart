@@ -358,6 +358,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         item: _zoom,
         onClose: _close,
       ),
+      Tool.backdrop => BackdropPanel(id, onClose: _close),
       Tool.speed => SpeedPanel(id, onClose: _close),
       Tool.volume => VolumePanel(id, onClose: _close),
       Tool.sound => SoundPanel(id, onClose: _close),
@@ -466,6 +467,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             tool(Tool.speed),
             tool(Tool.crop, enabled: video),
             tool(Tool.zoom, enabled: video),
+            tool(Tool.backdrop, enabled: video),
             tool(Tool.merge, label: 'Clips'),
             tool(Tool.transitions, enabled: state.doc.clips.length > 1),
             tool(Tool.silence, enabled: audio, label: 'Silence'),
@@ -489,7 +491,8 @@ class _Stage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(editorProvider(projectId));
     final editor = ref.read(editorProvider(projectId).notifier);
-    final canvas = state.onScreen.canvas;
+    final canvas = state.onScreen.outputFor(1080);
+    final inset = state.onScreen.inset;
     final Widget picture = !state.shown.hasVideo
         ? const Center(
             child: Icon(Icons.graphic_eq, size: 72, color: FeColors.audioWave),
@@ -503,8 +506,8 @@ class _Stage extends ConsumerWidget {
                       ? (d) => ref
                             .read(textDragProvider.notifier)
                             .move(
-                              d.delta.dx / box.maxWidth,
-                              d.delta.dy / box.maxHeight,
+                              d.delta.dx / (box.maxWidth * inset.w),
+                              d.delta.dy / (box.maxHeight * inset.h),
                             )
                       : null,
                   child: Semantics(

@@ -194,6 +194,36 @@ class PlanZoom {
   double y;
 }
 
+/// Puts the finished picture on a backdrop of [width] by [height].
+class PlanBackdrop {
+  PlanBackdrop({
+    required this.width,
+    required this.height,
+    required this.insetW,
+    required this.insetH,
+    required this.radius,
+    required this.shadow,
+    required this.color,
+    required this.uri,
+  });
+  int width;
+  int height;
+
+  /// The share of the backdrop that the picture takes, in its middle.
+  double insetW;
+  double insetH;
+
+  /// A fraction of the picture's short side.
+  double radius;
+
+  /// A fraction of the backdrop's short side.
+  double shadow;
+  int color;
+
+  /// A picture that fills the backdrop, or empty.
+  String uri;
+}
+
 class PlanNarration {
   PlanNarration({
     required this.uri,
@@ -239,6 +269,7 @@ class EditPlan {
     required this.narrations,
     required this.marks,
     required this.zooms,
+    this.backdrop,
     required this.levelSpeech,
     required this.fadeInUs,
     required this.fadeOutUs,
@@ -253,6 +284,7 @@ class EditPlan {
   List<PlanNarration> narrations;
   List<PlanMark> marks;
   List<PlanZoom> zooms;
+  PlanBackdrop? backdrop;
 
   /// Makes quiet speech in the clips louder and loud speech quieter.
   bool levelSpeech;

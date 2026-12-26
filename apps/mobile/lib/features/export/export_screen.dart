@@ -99,7 +99,7 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
     final size = chosen.estimatedBytes(doc);
     final free = ref.watch(_freeSpaceProvider).value;
     final fits = free == null || free > size * 2 + 50000000;
-    final canvas = doc.canvasFor(short);
+    final canvas = doc.outputFor(short);
     final first = doc.clips.first;
     final uri = doc.source(first).uri;
     final silent = audioOnly && !doc.hasAudio;

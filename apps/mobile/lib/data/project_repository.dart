@@ -159,7 +159,10 @@ class ProjectRepository {
       .map((n) => n.uri)
       .followedBy(
         doc.marks.where((m) => m.kind == MarkKind.image).map((m) => m.uri),
-      );
+      )
+      .followedBy([
+        if (doc.backdrop case Backdrop(:final uri) when uri.isNotEmpty) uri,
+      ]);
 
   /// Narration and pictures every project uses, or null if a project can't be
   /// read.
