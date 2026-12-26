@@ -113,6 +113,9 @@ class _TextPanelState extends ConsumerState<TextPanel> {
       title: widget.item == null ? 'Add text' : 'Edit text',
       hint: 'Drag on the preview to move the text.',
       onClose: widget.onClose,
+      unsaved: widget.item == null
+          ? _item.text.trim().isNotEmpty
+          : !identical(_item, widget.item),
       onApply: _item.text.trim().isEmpty
           ? null
           : () => _editor.apply(_with(_item)),
@@ -182,9 +185,22 @@ class _TextPanelState extends ConsumerState<TextPanel> {
   }
 }
 
+/// Lists captions, and edits one of them at a time.
 class SubtitlesPanel extends ConsumerStatefulWidget {
-  const SubtitlesPanel(this.projectId, {super.key, required this.onClose});
+  const SubtitlesPanel(
+    this.projectId, {
+    super.key,
+    this.item,
+    this.opened = 0,
+    required this.onClose,
+  });
   final String projectId;
+
+  /// The caption that was tapped in the timeline, if any.
+  final TextItem? item;
+
+  /// Changes with every tap, also when it is on the same caption.
+  final int opened;
   final VoidCallback onClose;
 
   @override
@@ -192,15 +208,61 @@ class SubtitlesPanel extends ConsumerStatefulWidget {
 }
 
 class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
+  late final EditorController _editor = ref.read(
+    editorProvider(widget.projectId).notifier,
+  );
+  late final EditDoc _doc = ref.read(editorProvider(widget.projectId)).doc;
   late List<TextItem> _cues = [
-    for (final t in ref.read(editorProvider(widget.projectId)).doc.texts)
+    for (final t in _doc.texts)
       if (t.isCaption) t,
   ];
+  late String? _editing = widget.item?.id;
   bool _changed = false;
 
-  void _set(List<TextItem> cues) => setState(() {
-    _cues = cues;
-    _changed = true;
+  @override
+  void didUpdateWidget(SubtitlesPanel old) {
+    super.didUpdateWidget(old);
+    if (old.opened != widget.opened && widget.item != null) {
+      _tidy();
+      _editing = widget.item!.id;
+    }
+  }
+
+  EditDoc get _result => _doc.copyWith(
+    texts: [
+      for (final t in _doc.texts)
+        if (!t.isCaption) t,
+      for (final c in _cues)
+        if (c.text.trim().isNotEmpty) c,
+    ]..sort((a, b) => a.startUs.compareTo(b.startUs)),
+  );
+
+  void _set(List<TextItem> cues) {
+    setState(() {
+      _cues = cues;
+      _changed = true;
+    });
+    _editor.tryOut(_result);
+  }
+
+  void _change(TextItem cue) =>
+      _set([for (final c in _cues) c.id == cue.id ? cue : c]);
+
+  /// Drops captions without text and puts the others in order.
+  void _tidy() => _cues = [
+    for (final c in _cues)
+      if (c.text.trim().isNotEmpty) c,
+  ]..sort((a, b) => a.startUs.compareTo(b.startUs));
+
+  void _edit(TextItem cue) {
+    setState(() => _editing = cue.id);
+    final at = _editor.preview.value.positionUs;
+    if (at < cue.startUs || at >= cue.endUs) _editor.seek(cue.startUs);
+  }
+
+  void _done() => setState(() {
+    _tidy();
+    _editing = null;
   });
 
   Future<void> _import() async {
@@ -212,23 +274,28 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
         await media.host.readText(files.first.uri, 2000000),
       );
       if (!mounted) return;
-      final total = ref.read(editorProvider(widget.projectId)).doc.durationUs;
+      final total = _doc.durationUs;
       final used = [
         for (final c in cues)
           if (c.startUs < total)
-            TextItem(
-              id: ProjectId.next(),
-              text: c.text,
-              startUs: c.startUs,
-              endUs: c.endUs.clamp(1, total),
-              size: .05,
-              y: .9,
-              isCaption: true,
-            ),
+            _caption(c.text, c.startUs, c.endUs.clamp(1, total)),
       ];
       if (used.isEmpty) {
         showMessage(context, 'These captions start after the video ends.');
         return;
+      }
+      if (_cues.isNotEmpty) {
+        final now = _cues.length;
+        final yes = await confirm(
+          context,
+          title: 'Replace your captions?',
+          body:
+              'This project has $now caption${now == 1 ? '' : 's'}. The file '
+              'you chose has ${used.length}, and will replace '
+              '${now == 1 ? 'it' : 'them'}.',
+          action: 'Replace',
+        );
+        if (!yes || !mounted) return;
       }
       _set(used);
       if (used.length < cues.length) {
@@ -242,49 +309,65 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
     }
   }
 
+  TextItem _caption(String text, int startUs, int endUs) => TextItem(
+    id: ProjectId.next(),
+    text: text,
+    startUs: startUs,
+    endUs: endUs,
+    size: .05,
+    y: .9,
+    isCaption: true,
+  );
+
   void _add() {
-    final editor = ref.read(editorProvider(widget.projectId).notifier);
-    final total = ref.read(editorProvider(widget.projectId)).doc.durationUs;
-    final at = editor.preview.value.positionUs.clamp(
-      0,
-      total > 500000 ? total - 500000 : 0,
-    );
-    _set(
-      [
-        ..._cues,
-        TextItem(
-          id: ProjectId.next(),
-          text: '',
-          startUs: at,
-          endUs: (at + 2500000).clamp(1, total),
-          size: .05,
-          y: .9,
-          isCaption: true,
-        ),
-      ]..sort((a, b) => a.startUs.compareTo(b.startUs)),
-    );
+    final total = _doc.durationUs;
+    final last = total > 500000 ? total - 500000 : 0;
+    var at = _editor.preview.value.positionUs.clamp(0, last);
+    var end = at + 2500000;
+    // After the caption at the playhead, and up to the next one.
+    for (final c in _cues) {
+      if (at >= c.startUs && at < c.endUs) {
+        at = c.endUs.clamp(0, last);
+        end = at + 2500000;
+      } else if (c.startUs >= at + 500000 && c.startUs < end) {
+        end = c.startUs;
+      }
+    }
+    final cue = _caption('', at, end.clamp(1, total));
+    _set([..._cues, cue]);
+    _edit(cue);
   }
 
   @override
   Widget build(BuildContext context) {
-    final doc = ref.watch(editorProvider(widget.projectId)).doc;
-    final editor = ref.read(editorProvider(widget.projectId).notifier);
+    final cue = _cues.where((c) => c.id == _editing).firstOrNull;
+    if (cue != null) return _captionEditor(cue);
     return ToolPanel(
       title: 'Subtitles',
-      hint: 'Import an SRT file or write captions yourself.',
+      hint: _cues.isEmpty
+          ? 'Import an SRT file or write captions yourself.'
+          : 'Tap a caption to change its words or times.',
       onClose: widget.onClose,
-      onApply: !_changed
-          ? null
-          : () => editor.apply(
-              doc.copyWith(
-                texts: [
-                  for (final t in doc.texts)
-                    if (!t.isCaption) t,
-                  for (final c in _cues)
-                    if (c.text.trim().isNotEmpty) c,
-                ]..sort((a, b) => a.startUs.compareTo(b.startUs)),
-              ),
+      unsaved: _changed,
+      onApply: _changed ? () => _editor.apply(_result) : null,
+      rows: (
+        count: _cues.length,
+        builder: (context, i) {
+          final c = _cues[i];
+          return ListTile(
+            key: ValueKey(c.id),
+            contentPadding: EdgeInsets.zero,
+            title: Text(c.text, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text(_times(c), style: timecodeStyle),
+            onTap: () => _edit(c),
+            trailing: IconButton(
+              tooltip: 'Delete caption ${i + 1}',
+              onPressed: () => _set([..._cues]..removeAt(i)),
+              icon: const Icon(Icons.delete_outline),
             ),
+          );
+        },
+      ),
       children: [
         Row(
           children: [
@@ -305,49 +388,62 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
             ),
           ],
         ),
-        if (_cues.isNotEmpty)
-          SizedBox(
-            height: _cues.length == 1 ? 120 : 240,
-            child: ListView.builder(
-              itemCount: _cues.length,
-              itemBuilder: (context, i) {
-                final c = _cues[i];
-                return Padding(
-                  key: ValueKey(c.id),
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '${timecode(c.startUs, tenths: true)} – '
-                              '${timecode(c.endUs, tenths: true)}',
-                              style: timecodeStyle,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete caption ${i + 1}',
-                            onPressed: () => _set([..._cues]..removeAt(i)),
-                            icon: const Icon(Icons.delete_outline),
-                          ),
-                        ],
-                      ),
-                      TextFormField(
-                        initialValue: c.text,
-                        minLines: 1,
-                        maxLines: 3,
-                        onChanged: (v) =>
-                            _set([..._cues]..[i] = c.copyWith(text: v)),
-                      ),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
       ],
     );
   }
+
+  static String _times(TextItem c) =>
+      '${timecode(c.startUs, tenths: true)} – '
+      '${timecode(c.endUs, tenths: true)}';
+
+  Widget _captionEditor(TextItem cue) => ToolPanel(
+    key: ValueKey(cue.id),
+    title: 'Caption',
+    action: 'Done',
+    onClose: widget.onClose,
+    onBack: _done,
+    unsaved: _changed,
+    closes: false,
+    onApply: _done,
+    children: [
+      TextFormField(
+        initialValue: cue.text,
+        autofocus: cue.text.isEmpty,
+        minLines: 1,
+        maxLines: 3,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: const InputDecoration(labelText: 'Text'),
+        onChanged: (v) => _change(cue.copyWith(text: v)),
+      ),
+      TimeField(
+        label: 'Appears',
+        valueUs: cue.startUs,
+        onChanged: (v) {
+          final start = v.clamp(0, cue.endUs - 100000);
+          _change(cue.copyWith(startUs: start));
+          _editor.seek(start);
+        },
+      ),
+      TimeField(
+        label: 'Disappears',
+        valueUs: cue.endUs,
+        onChanged: (v) {
+          final end = v.clamp(cue.startUs + 100000, _doc.durationUs);
+          _change(cue.copyWith(endUs: end));
+          _editor.seek(end - 40000);
+        },
+      ),
+      OutlinedButton.icon(
+        onPressed: () {
+          _set([
+            for (final c in _cues)
+              if (c.id != cue.id) c,
+          ]);
+          _done();
+        },
+        icon: const Icon(Icons.delete_outline),
+        label: const Text('Delete caption'),
+      ),
+    ],
+  );
 }

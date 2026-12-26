@@ -221,6 +221,8 @@ class _NarrationPanelState extends ConsumerState<NarrationPanel> {
           ? 'Add to project'
           : 'Apply',
       closes: current && !_busy,
+      unsaved:
+          text != (widget.item?.text ?? '') || !identical(made, widget.item),
       onClose: widget.onClose,
       onApply: _busy
           ? _stop

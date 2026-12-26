@@ -109,6 +109,31 @@ class _SilencePanelState extends ConsumerState<SilencePanel> {
               state.doc.removeFromClip(state.selected, chosen),
               atUs: 0,
             ),
+      rows: (
+        count: found.length,
+        builder: (context, i) {
+          final r = found[i];
+          final range =
+              '${timecode(r.start, tenths: true)} – '
+              '${timecode(r.end, tenths: true)}';
+          return Row(
+            children: [
+              Checkbox(
+                semanticLabel: 'Remove $range',
+                value: !_kept.contains(r.start),
+                onChanged: (v) => setState(
+                  () => v! ? _kept.remove(r.start) : _kept.add(r.start),
+                ),
+              ),
+              Expanded(child: Text(range, style: timecodeStyle)),
+              TextButton(
+                onPressed: () => listen(r),
+                child: const Text('Listen'),
+              ),
+            ],
+          );
+        },
+      ),
       children: [
         SizedBox(
           height: 56,
@@ -145,36 +170,6 @@ class _SilencePanelState extends ConsumerState<SilencePanel> {
             _kept.clear();
           }),
         ),
-        if (found.isNotEmpty)
-          SizedBox(
-            height: (found.length * 48.0).clamp(0, 192),
-            child: ListView.builder(
-              itemExtent: 48,
-              itemCount: found.length,
-              itemBuilder: (context, i) {
-                final r = found[i];
-                final range =
-                    '${timecode(r.start, tenths: true)} – '
-                    '${timecode(r.end, tenths: true)}';
-                return Row(
-                  children: [
-                    Checkbox(
-                      semanticLabel: 'Remove $range',
-                      value: !_kept.contains(r.start),
-                      onChanged: (v) => setState(
-                        () => v! ? _kept.remove(r.start) : _kept.add(r.start),
-                      ),
-                    ),
-                    Expanded(child: Text(range, style: timecodeStyle)),
-                    TextButton(
-                      onPressed: () => listen(r),
-                      child: const Text('Listen'),
-                    ),
-                  ],
-                );
-              },
-            ),
-          ),
       ],
     );
   }

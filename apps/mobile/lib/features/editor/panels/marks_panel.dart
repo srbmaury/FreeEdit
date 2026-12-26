@@ -44,6 +44,7 @@ class MarksPanel extends ConsumerStatefulWidget {
     super.key,
     required this.hides,
     required this.item,
+    this.opened = 0,
     required this.onClose,
   });
   final String projectId;
@@ -53,6 +54,9 @@ class MarksPanel extends ConsumerStatefulWidget {
 
   /// The mark that was tapped, if any.
   final Mark? item;
+
+  /// Changes with every tap, also when it is on the same mark.
+  final int opened;
   final VoidCallback onClose;
 
   @override
@@ -71,6 +75,9 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
   ];
   String? _id;
   bool _changed = false;
+
+  /// Unlike [_changed], false for the mark that a new tool starts with.
+  bool _touched = false;
 
   Mark? get _mark => _marks.where((m) => m.id == _id).firstOrNull;
 
@@ -94,6 +101,18 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
       } else {
         _edit.show(_mark);
       }
+    });
+  }
+
+  @override
+  void didUpdateWidget(MarksPanel old) {
+    super.didUpdateWidget(old);
+    final id = widget.item?.id;
+    if (old.opened == widget.opened || !_marks.any((m) => m.id == id)) return;
+    _id = id;
+    // The preview can't be told while this is being built.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _mark != null) _select(_id!);
     });
   }
 
@@ -123,7 +142,7 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
   void _set(Mark mark) {
     setState(() {
       _marks = [for (final m in _marks) m.id == mark.id ? mark : m];
-      _changed = true;
+      _changed = _touched = true;
     });
     _show();
   }
@@ -172,7 +191,7 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
           if (m.id != _id) m,
       ];
       _id = _marks.firstOrNull?.id;
-      _changed = true;
+      _changed = _touched = true;
     });
     _show();
   }
@@ -202,6 +221,7 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
           ? null
           : 'On the preview, drag to move and drag the corner to resize.',
       onClose: widget.onClose,
+      unsaved: _touched,
       onApply: _changed ? () => _editor.apply(_result) : null,
       children: [
         if (_marks.length > 1)
@@ -320,7 +340,10 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
           )
         else
           OutlinedButton.icon(
-            onPressed: _add,
+            onPressed: () {
+              _touched = true;
+              _add();
+            },
             icon: const Icon(Icons.add),
             label: Text(
               _marks.isEmpty

@@ -62,6 +62,10 @@ class FakeHost extends MediaHost {
     return [''];
   }
 
+  String srt = '';
+  @override
+  Future<String> readText(String uri, int maxBytes) async => srt;
+
   final posters = <String>[];
   @override
   Future<Float64List> loudness(String uri, int windowUs) async =>
@@ -279,9 +283,11 @@ void main() {
     await tester.tap(find.text('Trip'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Speed'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Speed'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('2×'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('2×'));
     await tester.pumpAndSettle();
     expect(host.plan!.clips.single.speed, 2);
@@ -391,6 +397,7 @@ void main() {
     await tester.tap(find.text('Hello again.'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Delete narration'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Delete narration'));
     await tester.pumpAndSettle();
     expect((await saved()).narrations, isEmpty);
@@ -605,6 +612,7 @@ void main() {
     expect(bigger.y - bigger.h / 2, closeTo(mark.y - mark.h / 2, 1e-9));
 
     await tester.ensureVisible(find.text('Add another area'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Add another area'));
     await tester.pumpAndSettle();
     expect((await saved()).marks, isEmpty);
@@ -626,6 +634,7 @@ void main() {
     await openTool(tester, 'annotate');
     expect(host.plan!.marks.single.kind, 'arrow');
     await tester.ensureVisible(find.text('↙'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('↙'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Apply'));
@@ -635,11 +644,201 @@ void main() {
     await tester.tap(find.text('Arrow'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Delete shape'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Delete shape'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
     expect((await saved()).marks, isEmpty);
+    await finish(tester);
+  });
+
+  TextField field(WidgetTester tester, String label) => tester
+      .widgetList<TextField>(find.byType(TextField))
+      .firstWhere((f) => f.decoration?.labelText == label);
+  Finder fieldAt(WidgetTester tester, String label) =>
+      find.byWidget(field(tester, label));
+
+  testWidgets('a caption is written, timed, previewed and saved', (
+    tester,
+  ) async {
+    await openTool(tester, 'subtitles');
+    // A common phone size with the keyboard open.
+    tester.view.devicePixelRatio = 3;
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await tester.tap(find.text('Add caption'));
+    await tester.pumpAndSettle();
+    expect(fieldAt(tester, 'Text').hitTestable(), findsOneWidget);
+    await tester.enterText(fieldAt(tester, 'Text'), 'Hello');
+    await tester.pumpAndSettle();
+    expect(host.plan!.texts.single.text, 'Hello');
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    await tester.enterText(fieldAt(tester, 'Disappears'), '00:04.0');
+    await tester.enterText(fieldAt(tester, 'Appears'), '00:01.5');
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('00:01.5 – 00:04.0'), findsOneWidget);
+    expect((await saved()).texts, isEmpty);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    final c = (await saved()).texts.single;
+    expect(
+      (c.text, c.startUs, c.endUs, c.isCaption),
+      ('Hello', 1500000, 4000000, true),
+    );
+    // A tap in the timeline goes straight to that caption.
+    await tester.tap(find.text('Hello').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete caption'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('leaving with an unapplied caption asks first', (tester) async {
+    await openTool(tester, 'subtitles');
+    await tester.tap(find.text('Add caption'));
+    await tester.pumpAndSettle();
+    await tester.enterText(fieldAt(tester, 'Text'), 'Hello');
+    await tester.pumpAndSettle();
+    // Back goes from the caption to the list, then asks.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Add caption'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keep editing'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hello'), findsWidgets);
+    await tester.tap(find.byTooltip('Close Subtitles'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Discard'));
+    await tester.pumpAndSettle();
+    expect(find.text('Split'), findsOneWidget);
+    expect(host.plan!.texts, isEmpty);
+    expect((await saved()).texts, isEmpty);
+    await finish(tester);
+  });
+
+  testWidgets('leaving text or a moved shape asks first', (tester) async {
+    await openTool(tester, 'annotate');
+    // The shape a new tool starts with is no loss.
+    await tester.tap(find.byTooltip('Close Annotate'));
+    await tester.pumpAndSettle();
+    expect(find.text('Discard your changes?'), findsNothing);
+    expect(find.text('Split'), findsOneWidget);
+
+    await tester.tap(find.text('Add text'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'Title');
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Discard your changes?'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('importing captions asks before replacing', (tester) async {
+    host.srt = '1\n00:00:01,000 --> 00:00:02,000\nNew\n';
+    final id = await seed();
+    await repo.saveDoc(
+      id,
+      (await saved()).copyWith(
+        texts: const [
+          TextItem(
+            id: 't',
+            text: 'Old',
+            startUs: 0,
+            endUs: 2000000,
+            isCaption: true,
+          ),
+        ],
+      ),
+    );
+    await start(tester);
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/editor/$id?tool=subtitles');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Import SRT'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(ListTile, 'Old'), findsOneWidget);
+    await tester.tap(find.text('Import SRT'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Replace'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.texts.map((t) => t.text), ['New']);
+    await finish(tester);
+  });
+
+  testWidgets('the toolbar hints that it scrolls', (tester) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    // The test font is twice as wide as the real one.
+    tester.platformDispatcher.textScaleFactorTestValue = .5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final width in [320.0, 360.0, 393.0, 412.0, 600.0]) {
+      tester.view.physicalSize = Size(width, 850);
+      tester.view.devicePixelRatio = 1;
+      await tester.pumpAndSettle();
+      final cut = [
+        for (final e
+            in find
+                .ancestor(
+                  of: find.byType(Icon),
+                  matching: find.byWidgetPredicate(
+                    (w) => w is ConstrainedBox && w.constraints.minHeight == 60,
+                  ),
+                )
+                .evaluate())
+          tester.getRect(find.byElementPredicate((x) => x == e)),
+      ].where((r) => r.left < width && r.right > width + 8);
+      expect(cut, hasLength(1), reason: '$width');
+    }
+    await finish(tester);
+  });
+
+  test('files without a real name are numbered', () {
+    MediaSource file(String id, String name, bool video) => MediaSource(
+      id: id,
+      uri: id,
+      name: name,
+      durationUs: 1000000,
+      width: 0,
+      height: 0,
+      hasVideo: video,
+      hasAudio: true,
+    );
+    final a = file('a', '54814.mp4', true), b = file('b', 'Trip.mp4', true);
+    final c = file('c', '7', true), d = file('d', '8.m4a', false);
+    final doc = EditDoc(sources: [a, b, c, d]);
+    expect([a, b, c, d].map(doc.sourceLabel), [
+      'Video 1',
+      'Trip.mp4',
+      'Video 3',
+      'Audio 1',
+    ]);
+  });
+
+  testWidgets('tiles are buttons, and the phone’s bars match', (tester) async {
+    final handle = tester.ensureSemantics();
+    await seed();
+    await start(tester);
+    for (final name in ['Trim', 'Trip']) {
+      expect(
+        tester.getSemantics(find.text(name).first).flagsCollection.isButton,
+        true,
+        reason: name,
+      );
+    }
+    handle.dispose();
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    final bars = SystemChrome.latestStyle!;
+    expect(bars.systemNavigationBarIconBrightness, Brightness.light);
+    expect(bars.systemNavigationBarContrastEnforced, false);
     await finish(tester);
   });
 
@@ -650,6 +849,9 @@ void main() {
     await tester.tap(find.text('Generate'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Close Narration'));
+    await tester.pumpAndSettle();
+    expect(host.released, isEmpty);
+    await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
     expect(host.released, ['file:///n1.wav']);
     expect(host.plan!.narrations, isEmpty);
@@ -699,9 +901,11 @@ void main() {
     await tester.tap(find.text('Trip'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Silence'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Silence'));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Remove 1 section'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Remove 1 section'));
     await tester.pumpAndSettle();
     final doc = await saved();

@@ -26,68 +26,71 @@ class ProjectTile extends ConsumerWidget {
         .formatShortDate(project.updatedAt);
     return Column(
       children: [
-        InkWell(
-          onTap: doc == null
-              ? () => showMessage(
-                  context,
-                  'This project was saved by a different version of FreeEdit.',
-                )
-              : () => context.push('/editor/${project.id}'),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: SizedBox(
-                    width: 96,
-                    height: 60,
-                    child: ThumbImage(
-                      thumb,
-                      audio: source != null && !source.hasVideo,
+        Semantics(
+          button: true,
+          child: InkWell(
+            onTap: doc == null
+                ? () => showMessage(
+                    context,
+                    'This project was saved by a different version of FreeEdit.',
+                  )
+                : () => context.push('/editor/${project.id}'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: SizedBox(
+                      width: 96,
+                      height: 60,
+                      child: ThumbImage(
+                        thumb,
+                        audio: source != null && !source.hasVideo,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        project.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.text.bodyLarge,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          project.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.bodyLarge,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          doc == null
+                              ? 'Can’t be opened'
+                              : '${timecode(doc.durationUs)} · $date',
+                          style: context.text.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                  PopupMenuButton<_Action>(
+                    tooltip: 'Options for ${project.name}',
+                    onSelected: (a) => _run(context, ref, a),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: _Action.rename,
+                        child: Text('Rename'),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        doc == null
-                            ? 'Can’t be opened'
-                            : '${timecode(doc.durationUs)} · $date',
-                        style: context.text.bodySmall,
+                      const PopupMenuItem(
+                        value: _Action.duplicate,
+                        child: Text('Duplicate'),
+                      ),
+                      const PopupMenuItem(
+                        value: _Action.delete,
+                        child: Text('Delete'),
                       ),
                     ],
                   ),
-                ),
-                PopupMenuButton<_Action>(
-                  tooltip: 'Options for ${project.name}',
-                  onSelected: (a) => _run(context, ref, a),
-                  itemBuilder: (_) => [
-                    const PopupMenuItem(
-                      value: _Action.rename,
-                      child: Text('Rename'),
-                    ),
-                    const PopupMenuItem(
-                      value: _Action.duplicate,
-                      child: Text('Duplicate'),
-                    ),
-                    const PopupMenuItem(
-                      value: _Action.delete,
-                      child: Text('Delete'),
-                    ),
-                  ],
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
