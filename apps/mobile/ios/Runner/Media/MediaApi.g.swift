@@ -322,6 +322,11 @@ struct PlanClip: Hashable, CustomStringConvertible {
   var noiseKept: Double? = nil
   var look: String
   var lookIntensity: Double
+  /// The part of the picture that is shown, in fractions of it.
+  var cropX: Double
+  var cropY: Double
+  var cropW: Double
+  var cropH: Double
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
@@ -337,6 +342,10 @@ struct PlanClip: Hashable, CustomStringConvertible {
     let noiseKept: Double? = nilOrValue(pigeonVar_list[8])
     let look = pigeonVar_list[9] as! String
     let lookIntensity = pigeonVar_list[10] as! Double
+    let cropX = pigeonVar_list[11] as! Double
+    let cropY = pigeonVar_list[12] as! Double
+    let cropW = pigeonVar_list[13] as! Double
+    let cropH = pigeonVar_list[14] as! Double
 
     return PlanClip(
       uri: uri,
@@ -349,7 +358,11 @@ struct PlanClip: Hashable, CustomStringConvertible {
       volume: volume,
       noiseKept: noiseKept,
       look: look,
-      lookIntensity: lookIntensity
+      lookIntensity: lookIntensity,
+      cropX: cropX,
+      cropY: cropY,
+      cropW: cropW,
+      cropH: cropH
     )
   }
   func toList() -> [Any?] {
@@ -365,13 +378,17 @@ struct PlanClip: Hashable, CustomStringConvertible {
       noiseKept,
       look,
       lookIntensity,
+      cropX,
+      cropY,
+      cropW,
+      cropH,
     ]
   }
   static func == (lhs: PlanClip, rhs: PlanClip) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MediaApiPigeonInternal.deepEquals(lhs.uri, rhs.uri) && MediaApiPigeonInternal.deepEquals(lhs.sourceDurationUs, rhs.sourceDurationUs) && MediaApiPigeonInternal.deepEquals(lhs.inUs, rhs.inUs) && MediaApiPigeonInternal.deepEquals(lhs.outUs, rhs.outUs) && MediaApiPigeonInternal.deepEquals(lhs.speed, rhs.speed) && MediaApiPigeonInternal.deepEquals(lhs.fadeUs, rhs.fadeUs) && MediaApiPigeonInternal.deepEquals(lhs.hasAudio, rhs.hasAudio) && MediaApiPigeonInternal.deepEquals(lhs.volume, rhs.volume) && MediaApiPigeonInternal.deepEquals(lhs.noiseKept, rhs.noiseKept) && MediaApiPigeonInternal.deepEquals(lhs.look, rhs.look) && MediaApiPigeonInternal.deepEquals(lhs.lookIntensity, rhs.lookIntensity)
+    return MediaApiPigeonInternal.deepEquals(lhs.uri, rhs.uri) && MediaApiPigeonInternal.deepEquals(lhs.sourceDurationUs, rhs.sourceDurationUs) && MediaApiPigeonInternal.deepEquals(lhs.inUs, rhs.inUs) && MediaApiPigeonInternal.deepEquals(lhs.outUs, rhs.outUs) && MediaApiPigeonInternal.deepEquals(lhs.speed, rhs.speed) && MediaApiPigeonInternal.deepEquals(lhs.fadeUs, rhs.fadeUs) && MediaApiPigeonInternal.deepEquals(lhs.hasAudio, rhs.hasAudio) && MediaApiPigeonInternal.deepEquals(lhs.volume, rhs.volume) && MediaApiPigeonInternal.deepEquals(lhs.noiseKept, rhs.noiseKept) && MediaApiPigeonInternal.deepEquals(lhs.look, rhs.look) && MediaApiPigeonInternal.deepEquals(lhs.lookIntensity, rhs.lookIntensity) && MediaApiPigeonInternal.deepEquals(lhs.cropX, rhs.cropX) && MediaApiPigeonInternal.deepEquals(lhs.cropY, rhs.cropY) && MediaApiPigeonInternal.deepEquals(lhs.cropW, rhs.cropW) && MediaApiPigeonInternal.deepEquals(lhs.cropH, rhs.cropH)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -387,10 +404,14 @@ struct PlanClip: Hashable, CustomStringConvertible {
     MediaApiPigeonInternal.deepHash(value: noiseKept, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: look, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: lookIntensity, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: cropX, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: cropY, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: cropW, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: cropH, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlanClip(uri: \(String(describing: uri)), sourceDurationUs: \(String(describing: sourceDurationUs)), inUs: \(String(describing: inUs)), outUs: \(String(describing: outUs)), speed: \(String(describing: speed)), fadeUs: \(String(describing: fadeUs)), hasAudio: \(String(describing: hasAudio)), volume: \(String(describing: volume)), noiseKept: \(String(describing: noiseKept)), look: \(String(describing: look)), lookIntensity: \(String(describing: lookIntensity)))"
+    return "PlanClip(uri: \(String(describing: uri)), sourceDurationUs: \(String(describing: sourceDurationUs)), inUs: \(String(describing: inUs)), outUs: \(String(describing: outUs)), speed: \(String(describing: speed)), fadeUs: \(String(describing: fadeUs)), hasAudio: \(String(describing: hasAudio)), volume: \(String(describing: volume)), noiseKept: \(String(describing: noiseKept)), look: \(String(describing: look)), lookIntensity: \(String(describing: lookIntensity)), cropX: \(String(describing: cropX)), cropY: \(String(describing: cropY)), cropW: \(String(describing: cropW)), cropH: \(String(describing: cropH)))"
   }
 }
 
@@ -553,6 +574,74 @@ struct PlanMark: Hashable, CustomStringConvertible {
   }
 }
 
+/// Shows a part of the picture larger, with whatever was put on it. Text stays
+/// as it is. [x] and [y] are the middle of the part, in fractions of the canvas.
+///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlanZoom: Hashable, CustomStringConvertible {
+  var startUs: Int64
+  var endUs: Int64
+  var easeInUs: Int64
+  var easeOutUs: Int64
+  var scale: Double
+  var x: Double
+  var y: Double
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlanZoom? {
+    let startUs = pigeonVar_list[0] as! Int64
+    let endUs = pigeonVar_list[1] as! Int64
+    let easeInUs = pigeonVar_list[2] as! Int64
+    let easeOutUs = pigeonVar_list[3] as! Int64
+    let scale = pigeonVar_list[4] as! Double
+    let x = pigeonVar_list[5] as! Double
+    let y = pigeonVar_list[6] as! Double
+
+    return PlanZoom(
+      startUs: startUs,
+      endUs: endUs,
+      easeInUs: easeInUs,
+      easeOutUs: easeOutUs,
+      scale: scale,
+      x: x,
+      y: y
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      startUs,
+      endUs,
+      easeInUs,
+      easeOutUs,
+      scale,
+      x,
+      y,
+    ]
+  }
+  static func == (lhs: PlanZoom, rhs: PlanZoom) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MediaApiPigeonInternal.deepEquals(lhs.startUs, rhs.startUs) && MediaApiPigeonInternal.deepEquals(lhs.endUs, rhs.endUs) && MediaApiPigeonInternal.deepEquals(lhs.easeInUs, rhs.easeInUs) && MediaApiPigeonInternal.deepEquals(lhs.easeOutUs, rhs.easeOutUs) && MediaApiPigeonInternal.deepEquals(lhs.scale, rhs.scale) && MediaApiPigeonInternal.deepEquals(lhs.x, rhs.x) && MediaApiPigeonInternal.deepEquals(lhs.y, rhs.y)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlanZoom")
+    MediaApiPigeonInternal.deepHash(value: startUs, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: endUs, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: easeInUs, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: easeOutUs, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: scale, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: x, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: y, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlanZoom(startUs: \(String(describing: startUs)), endUs: \(String(describing: endUs)), easeInUs: \(String(describing: easeInUs)), easeOutUs: \(String(describing: easeOutUs)), scale: \(String(describing: scale)), x: \(String(describing: x)), y: \(String(describing: y)))"
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlanNarration: Hashable, CustomStringConvertible {
   var uri: String
@@ -706,6 +795,7 @@ struct EditPlan: Hashable, CustomStringConvertible {
   var texts: [PlanText]
   var narrations: [PlanNarration]
   var marks: [PlanMark]
+  var zooms: [PlanZoom]
   var width: Int64
   var height: Int64
   var fill: Bool
@@ -719,17 +809,19 @@ struct EditPlan: Hashable, CustomStringConvertible {
     let texts = pigeonVar_list[1] as! [PlanText]
     let narrations = pigeonVar_list[2] as! [PlanNarration]
     let marks = pigeonVar_list[3] as! [PlanMark]
-    let width = pigeonVar_list[4] as! Int64
-    let height = pigeonVar_list[5] as! Int64
-    let fill = pigeonVar_list[6] as! Bool
-    let hasVideo = pigeonVar_list[7] as! Bool
-    let hasAudio = pigeonVar_list[8] as! Bool
+    let zooms = pigeonVar_list[4] as! [PlanZoom]
+    let width = pigeonVar_list[5] as! Int64
+    let height = pigeonVar_list[6] as! Int64
+    let fill = pigeonVar_list[7] as! Bool
+    let hasVideo = pigeonVar_list[8] as! Bool
+    let hasAudio = pigeonVar_list[9] as! Bool
 
     return EditPlan(
       clips: clips,
       texts: texts,
       narrations: narrations,
       marks: marks,
+      zooms: zooms,
       width: width,
       height: height,
       fill: fill,
@@ -743,6 +835,7 @@ struct EditPlan: Hashable, CustomStringConvertible {
       texts,
       narrations,
       marks,
+      zooms,
       width,
       height,
       fill,
@@ -754,7 +847,7 @@ struct EditPlan: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MediaApiPigeonInternal.deepEquals(lhs.clips, rhs.clips) && MediaApiPigeonInternal.deepEquals(lhs.texts, rhs.texts) && MediaApiPigeonInternal.deepEquals(lhs.narrations, rhs.narrations) && MediaApiPigeonInternal.deepEquals(lhs.marks, rhs.marks) && MediaApiPigeonInternal.deepEquals(lhs.width, rhs.width) && MediaApiPigeonInternal.deepEquals(lhs.height, rhs.height) && MediaApiPigeonInternal.deepEquals(lhs.fill, rhs.fill) && MediaApiPigeonInternal.deepEquals(lhs.hasVideo, rhs.hasVideo) && MediaApiPigeonInternal.deepEquals(lhs.hasAudio, rhs.hasAudio)
+    return MediaApiPigeonInternal.deepEquals(lhs.clips, rhs.clips) && MediaApiPigeonInternal.deepEquals(lhs.texts, rhs.texts) && MediaApiPigeonInternal.deepEquals(lhs.narrations, rhs.narrations) && MediaApiPigeonInternal.deepEquals(lhs.marks, rhs.marks) && MediaApiPigeonInternal.deepEquals(lhs.zooms, rhs.zooms) && MediaApiPigeonInternal.deepEquals(lhs.width, rhs.width) && MediaApiPigeonInternal.deepEquals(lhs.height, rhs.height) && MediaApiPigeonInternal.deepEquals(lhs.fill, rhs.fill) && MediaApiPigeonInternal.deepEquals(lhs.hasVideo, rhs.hasVideo) && MediaApiPigeonInternal.deepEquals(lhs.hasAudio, rhs.hasAudio)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -763,6 +856,7 @@ struct EditPlan: Hashable, CustomStringConvertible {
     MediaApiPigeonInternal.deepHash(value: texts, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: narrations, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: marks, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: zooms, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: width, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: height, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: fill, hasher: &hasher)
@@ -771,7 +865,7 @@ struct EditPlan: Hashable, CustomStringConvertible {
   }
 
   public var description: String {
-    return "EditPlan(clips: \(String(describing: clips)), texts: \(String(describing: texts)), narrations: \(String(describing: narrations)), marks: \(String(describing: marks)), width: \(String(describing: width)), height: \(String(describing: height)), fill: \(String(describing: fill)), hasVideo: \(String(describing: hasVideo)), hasAudio: \(String(describing: hasAudio)))"
+    return "EditPlan(clips: \(String(describing: clips)), texts: \(String(describing: texts)), narrations: \(String(describing: narrations)), marks: \(String(describing: marks)), zooms: \(String(describing: zooms)), width: \(String(describing: width)), height: \(String(describing: height)), fill: \(String(describing: fill)), hasVideo: \(String(describing: hasVideo)), hasAudio: \(String(describing: hasAudio)))"
   }
 }
 
@@ -1105,22 +1199,24 @@ private class MediaApiPigeonCodecReader: FlutterStandardReader {
     case 135:
       return PlanMark.fromList(self.readValue() as! [Any?])
     case 136:
-      return PlanNarration.fromList(self.readValue() as! [Any?])
+      return PlanZoom.fromList(self.readValue() as! [Any?])
     case 137:
-      return SpeechVoice.fromList(self.readValue() as! [Any?])
+      return PlanNarration.fromList(self.readValue() as! [Any?])
     case 138:
-      return SpeechResult.fromList(self.readValue() as! [Any?])
+      return SpeechVoice.fromList(self.readValue() as! [Any?])
     case 139:
-      return EditPlan.fromList(self.readValue() as! [Any?])
+      return SpeechResult.fromList(self.readValue() as! [Any?])
     case 140:
-      return ExportRequest.fromList(self.readValue() as! [Any?])
+      return EditPlan.fromList(self.readValue() as! [Any?])
     case 141:
-      return ExportEvent.fromList(self.readValue() as! [Any?])
+      return ExportRequest.fromList(self.readValue() as! [Any?])
     case 142:
-      return ExportStatus.fromList(self.readValue() as! [Any?])
+      return ExportEvent.fromList(self.readValue() as! [Any?])
     case 143:
-      return PreviewTextures.fromList(self.readValue() as! [Any?])
+      return ExportStatus.fromList(self.readValue() as! [Any?])
     case 144:
+      return PreviewTextures.fromList(self.readValue() as! [Any?])
+    case 145:
       return PreviewState.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1151,32 +1247,35 @@ private class MediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PlanMark {
       super.writeByte(135)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanNarration {
+    } else if let value = value as? PlanZoom {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? SpeechVoice {
+    } else if let value = value as? PlanNarration {
       super.writeByte(137)
       super.writeValue(value.toList())
-    } else if let value = value as? SpeechResult {
+    } else if let value = value as? SpeechVoice {
       super.writeByte(138)
       super.writeValue(value.toList())
-    } else if let value = value as? EditPlan {
+    } else if let value = value as? SpeechResult {
       super.writeByte(139)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportRequest {
+    } else if let value = value as? EditPlan {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportEvent {
+    } else if let value = value as? ExportRequest {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportStatus {
+    } else if let value = value as? ExportEvent {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewTextures {
+    } else if let value = value as? ExportStatus {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewState {
+    } else if let value = value as? PreviewTextures {
       super.writeByte(144)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewState {
+      super.writeByte(145)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)

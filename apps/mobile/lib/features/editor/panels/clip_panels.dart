@@ -223,44 +223,6 @@ class _TimeFieldState extends State<TimeField> {
   );
 }
 
-class CropPanel extends _Panel {
-  const CropPanel(super.projectId, {super.key, required super.onClose});
-  @override
-  ConsumerState<CropPanel> createState() => _CropPanelState();
-}
-
-class _CropPanelState extends ConsumerState<CropPanel> with _Editing {
-  @override
-  Widget build(BuildContext context) {
-    final s = state;
-    return ToolPanel(
-      title: 'Crop',
-      hint: 'Choose a canvas ratio for the whole project.',
-      onClose: widget.onClose,
-      onApply: s.draft == null ? null : editor.applyDraft,
-      children: [
-        ChoiceRow(
-          label: 'Ratio',
-          options: {for (final r in CanvasRatio.values) r: r.label},
-          value: s.shown.ratio,
-          onChanged: (v) =>
-              editor.tryOut(s.doc.withCanvas(ratio: v, fit: s.shown.fit)),
-        ),
-        ChoiceRow(
-          label: 'When the shape is different',
-          options: const {
-            FitMode.fit: 'Fit, with bars',
-            FitMode.fill: 'Fill, cut edges',
-          },
-          value: s.shown.fit,
-          onChanged: (v) =>
-              editor.tryOut(s.doc.withCanvas(ratio: s.shown.ratio, fit: v)),
-        ),
-      ],
-    );
-  }
-}
-
 class SpeedPanel extends _Panel {
   const SpeedPanel(super.projectId, {super.key, required super.onClose});
   @override

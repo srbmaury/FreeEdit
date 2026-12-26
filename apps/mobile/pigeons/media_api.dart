@@ -53,6 +53,10 @@ class PlanClip {
     this.noiseKept,
     required this.look,
     required this.lookIntensity,
+    required this.cropX,
+    required this.cropY,
+    required this.cropW,
+    required this.cropH,
   });
   String uri;
   int sourceDurationUs;
@@ -69,6 +73,12 @@ class PlanClip {
   double? noiseKept;
   String look;
   double lookIntensity;
+
+  /// The part of the picture that is shown, in fractions of it.
+  double cropX;
+  double cropY;
+  double cropW;
+  double cropH;
 }
 
 class PlanText {
@@ -123,6 +133,27 @@ class PlanMark {
   int endUs;
 }
 
+/// Shows a part of the picture larger, with whatever was put on it. Text stays
+/// as it is. [x] and [y] are the middle of the part, in fractions of the canvas.
+class PlanZoom {
+  PlanZoom({
+    required this.startUs,
+    required this.endUs,
+    required this.easeInUs,
+    required this.easeOutUs,
+    required this.scale,
+    required this.x,
+    required this.y,
+  });
+  int startUs;
+  int endUs;
+  int easeInUs;
+  int easeOutUs;
+  double scale;
+  double x;
+  double y;
+}
+
 class PlanNarration {
   PlanNarration({
     required this.uri,
@@ -167,6 +198,7 @@ class EditPlan {
     required this.texts,
     required this.narrations,
     required this.marks,
+    required this.zooms,
     required this.width,
     required this.height,
     required this.fill,
@@ -177,6 +209,7 @@ class EditPlan {
   List<PlanText> texts;
   List<PlanNarration> narrations;
   List<PlanMark> marks;
+  List<PlanZoom> zooms;
   int width;
   int height;
   bool fill;

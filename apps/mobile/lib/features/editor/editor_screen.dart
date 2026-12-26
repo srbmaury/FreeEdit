@@ -20,6 +20,7 @@ import 'panels/narration_panel.dart';
 import 'panels/panel.dart';
 import 'panels/silence_panel.dart';
 import 'panels/text_panels.dart';
+import 'panels/view_panels.dart';
 import 'timeline_view.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
@@ -46,6 +47,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   TextItem? _text;
   Narration? _narration;
   Mark? _mark;
+  Zoom? _zoom;
   int _opened = 0;
   final _guard = PanelGuard();
 
@@ -78,6 +80,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     TextItem? text,
     Narration? narration,
     Mark? mark,
+    Zoom? zoom,
   }) async {
     // These tools hold all captions or marks, so they move to another one.
     final stays =
@@ -98,6 +101,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       _text = text;
       _narration = narration;
       _mark = mark;
+      _zoom = zoom;
     });
   }
 
@@ -110,6 +114,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       _text = null;
       _narration = null;
       _mark = null;
+      _zoom = null;
     });
   }
 
@@ -299,6 +304,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       onText: (t) =>
           _open(t?.isCaption == true ? Tool.subtitles : Tool.text, text: t),
       onMark: (m) => _open(m.kind.hides ? Tool.hide : Tool.annotate, mark: m),
+      onZoom: (z) => _open(Tool.zoom, zoom: z),
       onNarration: (n) => _open(Tool.narration, narration: n),
       onJoin: (index) {
         _editor.select(index);
@@ -337,6 +343,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       Tool.merge => MergePanel(id, onClose: _close),
       Tool.transitions => TransitionsPanel(id, onClose: _close),
       Tool.crop => CropPanel(id, onClose: _close),
+      Tool.zoom => ZoomPanel(
+        id,
+        key: ValueKey(_opened),
+        item: _zoom,
+        onClose: _close,
+      ),
       Tool.speed => SpeedPanel(id, onClose: _close),
       Tool.volume => VolumePanel(id, onClose: _close),
       Tool.noise => NoisePanel(id, onClose: _close),
@@ -435,6 +447,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             tool(Tool.annotate, enabled: video),
             tool(Tool.speed),
             tool(Tool.crop, enabled: video),
+            tool(Tool.zoom, enabled: video),
             tool(Tool.merge, label: 'Clips'),
             tool(Tool.transitions, enabled: state.doc.clips.length > 1),
             tool(Tool.silence, enabled: audio, label: 'Silence'),
@@ -458,7 +471,7 @@ class _Stage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(editorProvider(projectId));
     final editor = ref.read(editorProvider(projectId).notifier);
-    final canvas = state.shown.canvas;
+    final canvas = state.onScreen.canvas;
     final Widget picture = !state.shown.hasVideo
         ? const Center(
             child: Icon(Icons.graphic_eq, size: 72, color: FeColors.audioWave),

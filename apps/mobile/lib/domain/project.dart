@@ -136,6 +136,41 @@ class MediaSource {
   );
 }
 
+/// The part of a recording that is shown, in fractions of its picture.
+class Crop {
+  const Crop(this.x, this.y, this.w, this.h);
+
+  static const none = Crop(0, 0, 1, 1);
+  static const min = .1;
+
+  final double x, y, w, h;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Crop &&
+      other.x == x &&
+      other.y == y &&
+      other.w == w &&
+      other.h == h;
+  @override
+  int get hashCode => Object.hash(x, y, w, h);
+
+  Map<String, Object?> toJson() => {'x': x, 'y': y, 'w': w, 'h': h};
+
+  factory Crop.fromJson(Map<String, Object?> j) {
+    final crop = Crop(
+      _num(j['x'], 'crop x', 0, 1),
+      _num(j['y'], 'crop y', 0, 1),
+      _num(j['w'], 'crop width', .01, 1),
+      _num(j['h'], 'crop height', .01, 1),
+    );
+    if (crop.x + crop.w > 1.0001 || crop.y + crop.h > 1.0001) {
+      throw const FormatException('Invalid crop');
+    }
+    return crop;
+  }
+}
+
 class Clip {
   const Clip({
     required this.id,
@@ -148,6 +183,7 @@ class Clip {
     this.noise = NoiseRemoval.off,
     this.look = Look.original,
     this.lookIntensity = .5,
+    this.crop = Crop.none,
   });
 
   final String id;
@@ -162,6 +198,7 @@ class Clip {
   final NoiseRemoval noise;
   final Look look;
   final double lookIntensity;
+  final Crop crop;
 
   int get sourceSpanUs => outUs - inUs;
   int get durationUs => (sourceSpanUs / speed).round();
@@ -176,6 +213,7 @@ class Clip {
     NoiseRemoval? noise,
     Look? look,
     double? lookIntensity,
+    Crop? crop,
   }) => Clip(
     id: id ?? this.id,
     sourceId: sourceId,
@@ -187,6 +225,7 @@ class Clip {
     noise: noise ?? this.noise,
     look: look ?? this.look,
     lookIntensity: lookIntensity ?? this.lookIntensity,
+    crop: crop ?? this.crop,
   );
 
   Map<String, Object?> toJson() => {
@@ -200,6 +239,7 @@ class Clip {
     'noise': noise.name,
     'look': look.name,
     'lookIntensity': lookIntensity,
+    if (crop != Crop.none) 'crop': crop.toJson(),
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -215,6 +255,9 @@ class Clip {
       noise: _enum(NoiseRemoval.values, j['noise'] ?? 'off'),
       look: _enum(Look.values, j['look']),
       lookIntensity: _num(j['lookIntensity'], 'filter strength', 0, 1),
+      crop: j['crop'] == null
+          ? Crop.none
+          : Crop.fromJson((j['crop'] as Map).cast<String, Object?>()),
     );
     if (clip.outUs <= clip.inUs) throw const FormatException('Empty clip');
     return clip;
@@ -410,6 +453,69 @@ class Mark {
   }
 }
 
+const double kMinZoom = 1.1;
+const double kMaxZoom = 3;
+const int kZoomEaseUs = 350000;
+
+/// Moves closer to a part of the picture for a while. [x] and [y] are the
+/// middle of what is shown, in fractions of the canvas.
+class Zoom {
+  const Zoom({
+    required this.id,
+    required this.startUs,
+    required this.endUs,
+    this.scale = 1.5,
+    this.x = .5,
+    this.y = .5,
+  });
+
+  final String id;
+  final int startUs, endUs;
+  final double scale, x, y;
+
+  /// Keeps the shown part inside the picture.
+  Zoom copyWith({
+    int? startUs,
+    int? endUs,
+    double? scale,
+    double? x,
+    double? y,
+  }) {
+    final k = (scale ?? this.scale).clamp(kMinZoom, kMaxZoom).toDouble();
+    final half = .5 / k;
+    return Zoom(
+      id: id,
+      startUs: startUs ?? this.startUs,
+      endUs: endUs ?? this.endUs,
+      scale: k,
+      x: (x ?? this.x).clamp(half, 1 - half).toDouble(),
+      y: (y ?? this.y).clamp(half, 1 - half).toDouble(),
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'startUs': startUs,
+    'endUs': endUs,
+    'scale': scale,
+    'x': x,
+    'y': y,
+  };
+
+  factory Zoom.fromJson(Map<String, Object?> j) {
+    final zoom = Zoom(
+      id: _str(j['id'], 'zoom id'),
+      startUs: _int(j['startUs'], 'zoom start'),
+      endUs: _int(j['endUs'], 'zoom end', min: 1),
+      scale: _num(j['scale'], 'zoom', 1, kMaxZoom),
+      x: _num(j['x'], 'zoom x', 0, 1),
+      y: _num(j['y'], 'zoom y', 0, 1),
+    );
+    if (zoom.endUs <= zoom.startUs) throw const FormatException('Empty zoom');
+    return zoom;
+  }
+}
+
 /// Speech made from [text], stored in the app's own folder.
 class Narration {
   const Narration({
@@ -476,6 +582,7 @@ class EditDoc {
     this.texts = const [],
     this.narrations = const [],
     this.marks = const [],
+    this.zooms = const [],
     this.ratio = CanvasRatio.original,
     this.fit = FitMode.fit,
   });
@@ -485,6 +592,7 @@ class EditDoc {
   final List<TextItem> texts;
   final List<Narration> narrations;
   final List<Mark> marks;
+  final List<Zoom> zooms;
   final CanvasRatio ratio;
   final FitMode fit;
 
@@ -535,15 +643,19 @@ class EditDoc {
 
   /// Largest canvas supported by the sources without upscaling.
   ({int width, int height}) get canvas {
-    final first = clips.map(source).where((s) => s.hasVideo).firstOrNull;
-    if (first == null || first.width == 0 || first.height == 0) {
+    final first = clips.where((c) => source(c).hasVideo).firstOrNull;
+    if (first == null ||
+        source(first).width == 0 ||
+        source(first).height == 0) {
       return (width: 0, height: 0);
     }
-    final short = math.min(first.width, first.height);
-    final aspect = ratio.value ?? first.width / first.height;
+    final w = source(first).width * first.crop.w;
+    final h = source(first).height * first.crop.h;
+    final short = math.min(w, h);
+    final aspect = ratio.value ?? w / h;
     return aspect >= 1
-        ? (width: _even(short * aspect), height: _even(short.toDouble()))
-        : (width: _even(short.toDouble()), height: _even(short / aspect));
+        ? (width: _even(short * aspect), height: _even(short))
+        : (width: _even(short), height: _even(short / aspect));
   }
 
   /// [canvas] scaled so its short side is at most [shortSide].
@@ -563,6 +675,7 @@ class EditDoc {
     List<TextItem>? texts,
     List<Narration>? narrations,
     List<Mark>? marks,
+    List<Zoom>? zooms,
     CanvasRatio? ratio,
     FitMode? fit,
   }) => EditDoc(
@@ -571,6 +684,7 @@ class EditDoc {
     texts: texts ?? this.texts,
     narrations: narrations ?? this.narrations,
     marks: marks ?? this.marks,
+    zooms: zooms ?? this.zooms,
     ratio: ratio ?? this.ratio,
     fit: fit ?? this.fit,
   );
@@ -582,6 +696,7 @@ class EditDoc {
     'texts': [for (final t in texts) t.toJson()],
     'narrations': [for (final n in narrations) n.toJson()],
     'marks': [for (final m in marks) m.toJson()],
+    'zooms': [for (final z in zooms) z.toJson()],
     'ratio': ratio.name,
     'fit': fit.name,
   };
@@ -602,6 +717,7 @@ class EditDoc {
       texts: list('texts', TextItem.fromJson),
       narrations: list('narrations', Narration.fromJson),
       marks: list('marks', Mark.fromJson),
+      zooms: list('zooms', Zoom.fromJson),
       ratio: _enum(CanvasRatio.values, j['ratio']),
       fit: _enum(FitMode.values, j['fit']),
     );

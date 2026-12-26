@@ -30,6 +30,7 @@ import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
+import androidx.media3.effect.Crop
 import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
@@ -49,6 +50,14 @@ import kotlin.math.sin
 class ClipEnds(val composition: Composition, val fades: List<Fade>) {
     /** [offsetUs] is where this fade begins in [composition]. */
     class Fade(val startUs: Long, val lengthUs: Long, val offsetUs: Long)
+
+    companion object {
+        /** The project's time for a moment in the composition made of [fades]. */
+        fun projectTime(fades: List<Fade>): (Long) -> Long = { us ->
+            val fade = fades.lastOrNull { us >= it.offsetUs } ?: fades.first()
+            fade.startUs + us - fade.offsetUs
+        }
+    }
 
     /** Where [composition] should be when the project is at [us]. */
     fun at(us: Long): Long {
@@ -84,7 +93,7 @@ object PlanBuilder {
             )
         }
         val spoken = if (C.TRACK_TYPE_AUDIO in tracks) narrations(plan) else emptyList()
-        val overlays = if (video) overlays(plan.texts, plan.marks) else emptyList()
+        val overlays = if (video) overlays(plan.texts, plan.marks, plan.zooms) else emptyList()
         return Composition.Builder(sequences + spoken)
             .setEffects(Effects(emptyList(), overlays))
             .apply {
@@ -145,11 +154,23 @@ object PlanBuilder {
         return result
     }
 
-    /** Hidden areas first, so shapes and text stay readable on top of them. */
-    private fun overlays(texts: List<PlanText>, marks: List<PlanMark>): List<Effect> = buildList {
+    /**
+     * Hidden areas first, so shapes and text stay readable on top of them. Zooming
+     * comes after both, so what is hidden stays hidden and shapes stay in place.
+     */
+    private fun overlays(
+        texts: List<PlanText>,
+        marks: List<PlanMark>,
+        zooms: List<PlanZoom>,
+        toProject: (Long) -> Long = { it },
+    ): List<Effect> = buildList {
         val (hidden, shapes) = marks.partition { it.kind in MaskEffect.KINDS }
         if (hidden.isNotEmpty()) add(MaskEffect(hidden))
-        if (texts.isNotEmpty() || shapes.isNotEmpty()) add(OverlayEffect(listOf(DrawingLayer(texts, shapes))))
+        if (zooms.isNotEmpty()) {
+            if (shapes.isNotEmpty()) add(OverlayEffect(listOf(DrawingLayer(emptyList(), shapes))))
+            add(ZoomEffect(zooms, toProject))
+            if (texts.isNotEmpty()) add(OverlayEffect(listOf(DrawingLayer(texts, emptyList()))))
+        } else if (texts.isNotEmpty() || shapes.isNotEmpty()) add(OverlayEffect(listOf(DrawingLayer(texts, shapes))))
     }
 
     /** Narration that overlaps needs a track each. */
@@ -221,7 +242,7 @@ object PlanBuilder {
         }
         val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO)).addItems(items).build()
         val composition = Composition.Builder(sequence)
-            .setEffects(Effects(emptyList(), overlays(texts, marks)))
+            .setEffects(Effects(emptyList(), overlays(texts, marks, plan.zooms, ClipEnds.projectTime(fades))))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
         return ClipEnds(composition, fades)
@@ -303,6 +324,16 @@ object PlanBuilder {
         }
         val picture = buildList<Effect> {
             if (video) {
+                if (clip.cropX > 0 || clip.cropY > 0 || clip.cropW < 1 || clip.cropH < 1) {
+                    add(
+                        Crop(
+                            (2 * clip.cropX - 1).toFloat(),
+                            (2 * (clip.cropX + clip.cropW) - 1).coerceAtMost(1.0).toFloat(),
+                            (1 - 2 * (clip.cropY + clip.cropH)).coerceAtLeast(-1.0).toFloat(),
+                            (1 - 2 * clip.cropY).toFloat(),
+                        )
+                    )
+                }
                 look(clip.look, clip.lookIntensity.toFloat())?.let(::add)
                 add(
                     Presentation.createForWidthAndHeight(

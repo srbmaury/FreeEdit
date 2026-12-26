@@ -193,6 +193,59 @@ void main() {
     expect(time(moved), (0, 5 * s));
   });
 
+  test('cropping changes the canvas and keeps marks on the footage', () {
+    const crop = Crop(.25, 0, .5, 1);
+    final doc = two().copyWith(
+      marks: const [
+        Mark(
+          id: 'm',
+          kind: MarkKind.black,
+          startUs: 0,
+          endUs: 2 * s,
+          x: .5,
+          y: .5,
+          w: .2,
+          h: .2,
+        ),
+      ],
+    );
+    final cropped = doc.withCrop(crop);
+    expect(cropped.canvas, (width: 960, height: 1080));
+    final mark = cropped.marks.single;
+    // The same pixels are now twice as wide a share of the picture.
+    List<Matcher> near(List<double> values) => [
+      for (final v in values) closeTo(v, 1e-9),
+    ];
+    expect([mark.x, mark.y, mark.w, mark.h], near([.5, .5, .4, .2]));
+    final back = cropped.withCrop(Crop.none).marks.single;
+    expect([back.x, back.w], near([.5, .2]));
+    // A mark on what was cropped away goes with it instead of moving inside.
+    final outside = doc
+        .copyWith(marks: [doc.marks.single.copyWith(x: .05)])
+        .withCrop(crop);
+    expect(outside.marks.single.x, lessThan(0));
+  });
+
+  test('zooms follow their footage and stay inside the picture', () {
+    const zoom = Zoom(id: 'z', startUs: 11 * s, endUs: 13 * s, scale: 2);
+    final doc = two().copyWith(zooms: [zoom]).trim(0, 4 * s, 10 * s);
+    expect(doc.zooms.single.startUs, 7 * s);
+    expect(doc.deleteClip(1).zooms, isEmpty);
+    final moved = zoom.copyWith(x: 0, y: 1);
+    expect((moved.x, moved.y), (.25, .75));
+    final whole = MediaEngine.plan(
+      two().copyWith(zooms: [zoom.copyWith(startUs: 0, endUs: 16 * s)]),
+    ).zooms.single;
+    expect((whole.easeInUs, whole.easeOutUs), (0, 0));
+    expect(MediaEngine.plan(doc).zooms.single.easeInUs, kZoomEaseUs);
+    final saved = EditDoc.fromJson(
+      jsonDecode(jsonEncode(doc.withCrop(const Crop(.1, .2, .3, .4)).toJson()))
+          as Map<String, Object?>,
+    );
+    expect(saved.zooms.single.scale, 2);
+    expect(saved.clips.first.crop, const Crop(.1, .2, .3, .4));
+  });
+
   test('narration follows its footage and ends with the project', () {
     const n = Narration(
       id: 'n',

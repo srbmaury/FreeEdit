@@ -551,6 +551,50 @@ void main() {
     expect(await red(late, .25, .5), lessThan(40));
   });
 
+  testWidgets('crops, and zooms without uncovering hidden areas', (_) async {
+    final doc = await open(['blue.mp4']);
+    // Covers the top left quarter.
+    final hidden = doc.copyWith(
+      marks: [
+        Mark(
+          id: 'm',
+          kind: MarkKind.black,
+          startUs: 0,
+          endUs: 4 * s,
+          x: .25,
+          y: .25,
+          w: .5,
+          h: .5,
+        ),
+      ],
+    );
+    Future<int> blue(String uri, int at, double x, double y) async =>
+        (await rgb(uri, at, x, y)).$3;
+    // The right half of the picture has the covered part only on its left.
+    final cropped = hidden.withCrop(const Crop(.25, 0, .75, 1));
+    final a = await export(cropped);
+    expectDone(a, cropped);
+    expect(await blue(a.outputUri!, 1 * s, .15, .2), lessThan(40));
+    expect(await blue(a.outputUri!, 1 * s, .6, .2), greaterThan(200));
+
+    final zoomed = hidden.copyWith(
+      zooms: [
+        const Zoom(
+          id: 'z',
+          startUs: 1 * s,
+          endUs: 3 * s,
+        ).copyWith(scale: 2, x: .25, y: .25),
+      ],
+    );
+    final b = await export(zoomed);
+    expectDone(b, zoomed);
+    // Before the zoom a corner is covered, during it everything is.
+    expect(await blue(b.outputUri!, 300000, .8, .8), greaterThan(200));
+    expect(await blue(b.outputUri!, 2 * s, .8, .8), lessThan(40));
+    expect(await blue(b.outputUri!, 2 * s, .1, .1), lessThan(40));
+    expect(await blue(b.outputUri!, 3700000, .8, .8), greaterThan(200));
+  });
+
   testWidgets('saves only the sound', (_) async {
     final doc = await open(['talk.mp4']);
     expectDone(await export(doc, audioOnly: true), doc);

@@ -93,9 +93,11 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
                 _marks.firstOrNull)
             ?.id;
     _edit.onDrag = _drag;
+    final zoomed = _doc.zooms.isNotEmpty;
     // The preview can't be told while this is being built.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      if (zoomed) _editor.lookAt(_flat(_doc));
       if (_marks.isEmpty) {
         _add();
       } else {
@@ -134,9 +136,14 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
     ],
   );
 
+  /// Zooming moves marks together with the picture, so they are placed without.
+  static EditDoc? _flat(EditDoc doc) =>
+      doc.zooms.isEmpty ? null : doc.copyWith(zooms: const []);
+
   void _show() {
     _edit.show(_mark);
-    _editor.tryOut(_result);
+    final result = _result;
+    _editor.tryOut(result, view: _flat(result));
   }
 
   void _set(Mark mark) {

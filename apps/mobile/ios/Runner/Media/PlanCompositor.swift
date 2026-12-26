@@ -112,22 +112,21 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       ).cropped(to: canvas)
     }
 
-    let overlay = frames.drawing.overlay(at: us)
+    // Hidden areas first, so shapes and text stay readable on top of them. Zooming
+    // comes after both, so what is hidden stays hidden and shapes stay in place.
     let hidden = frames.drawing.hidden(at: us)
-    if hidden.isEmpty {
-      try render(overlay.map { $0.composited(over: image) } ?? image, to: output, canvas)
-      return output
+    if !hidden.isEmpty {
+      guard let covered = request.renderContext.newPixelBuffer() else { throw Failure() }
+      try render(image, to: covered, canvas)
+      try PlanDrawing.hide(hidden, in: covered)
+      image = plain(covered)
     }
-    // Hidden areas first, so shapes and text stay readable on top of them.
-    guard let overlay else {
-      try render(image, to: output, canvas)
-      try PlanDrawing.hide(hidden, in: output)
-      return output
+    if let shapes = frames.drawing.shapes(at: us) { image = shapes.composited(over: image) }
+    if let zoom = frames.drawing.zoom(at: us) {
+      image = image.clampedToExtent().transformed(by: zoom).cropped(to: canvas)
     }
-    guard let covered = request.renderContext.newPixelBuffer() else { throw Failure() }
-    try render(image, to: covered, canvas)
-    try PlanDrawing.hide(hidden, in: covered)
-    try render(overlay.composited(over: plain(covered)), to: output, canvas)
+    if let texts = frames.drawing.texts(at: us) { image = texts.composited(over: image) }
+    try render(image, to: output, canvas)
     return output
   }
 
@@ -156,7 +155,11 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       a: layer.naturalSize.width / stored.width, b: 0, c: 0, d: -layer.naturalSize.height / stored.height,
       tx: 0, ty: layer.naturalSize.height)
     let turned = toVideo.concatenating(layer.turn)
-    let box = image.extent.applying(turned)
+    let whole = image.extent.applying(turned)
+    let clip = layer.clip
+    let box = CGRect(
+      x: whole.minX + clip.cropX * whole.width, y: whole.minY + clip.cropY * whole.height,
+      width: clip.cropW * whole.width, height: clip.cropH * whole.height)
     let across = canvas.width / box.width, along = canvas.height / box.height
     let scale = fill ? max(across, along) : min(across, along)
     let place =
@@ -164,7 +167,7 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       .concatenating(CGAffineTransform(translationX: -box.midX, y: -box.midY))
       .concatenating(CGAffineTransform(scaleX: scale, y: -scale))
       .concatenating(CGAffineTransform(translationX: canvas.midX, y: canvas.midY))
-    let area = image.extent.applying(place)
+    let area = box.applying(turned.inverted()).applying(place)
     // Whole pixels, so the edges stay sharp.
     let left = area.minX.rounded(), bottom = area.minY.rounded()
     let edges = CGRect(x: left, y: bottom, width: area.maxX.rounded() - left, height: area.maxY.rounded() - bottom)
@@ -204,11 +207,14 @@ final class PlanDrawing {
   let size: CGSize
   private let texts: [PlanText]
   private let shapes: [PlanMark]
+  private let zooms: [PlanZoom]
   private let areas: [PlanMark]
-  private var shown: (key: [Int], image: CIImage?)?
+  private var shownShapes: (key: [Int], image: CIImage?)?
+  private var shownTexts: (key: [Int], image: CIImage?)?
 
-  init(texts: [PlanText], marks: [PlanMark], size: CGSize) {
+  init(texts: [PlanText], marks: [PlanMark], zooms: [PlanZoom], size: CGSize) {
     self.size = size
+    self.zooms = zooms
     self.texts = texts
     areas = marks.filter { PlanDrawing.styles[$0.kind] != nil }
     // Spotlights darken what is around them, so they go under the other shapes.
@@ -245,27 +251,45 @@ final class PlanDrawing {
     }
   }
 
-  /// Everything drawn on top at a time, or nil when there is nothing. Made again only when that changes.
-  func overlay(at us: Int64) -> CIImage? {
-    func now(_ start: Int64, _ end: Int64) -> Bool { us >= start && us < end }
-    let marks = shapes.indices.filter { now(shapes[$0].startUs, shapes[$0].endUs) }
-    let lines = texts.indices.filter { now(texts[$0].startUs, texts[$0].endUs) }
-    let key = marks + [-1] + lines
-    if let shown, shown.key == key { return shown.image }
-    var image: CIImage?
-    if !marks.isEmpty || !lines.isEmpty {
-      let format = UIGraphicsImageRendererFormat()
-      format.scale = 1
-      format.opaque = false
-      format.preferredRange = .standard
-      let drawn = UIGraphicsImageRenderer(size: size, format: format).image { context in
-        marks.forEach { draw(shapes[$0], context.cgContext) }
-        lines.forEach { draw(texts[$0]) }
-      }
-      image = drawn.cgImage.map { CIImage(cgImage: $0, options: [.colorSpace: NSNull()]) }
-    }
-    shown = (key, image)
+  /// How to move closer at a time, or nil when the whole picture shows.
+  func zoom(at us: Int64) -> CGAffineTransform? {
+    guard let z = zooms.first(where: { us >= $0.startUs && us < $0.endUs }) else { return nil }
+    let entering = z.easeInUs > 0 ? Double(us - z.startUs) / Double(z.easeInUs) : 1
+    let leaving = z.easeOutUs > 0 ? Double(z.endUs - us) / Double(z.easeOutUs) : 1
+    let t = min(entering, leaving, 1)
+    let scale = 1 + (z.scale - 1) * t * t * (3 - 2 * t)
+    let half = 0.5 / scale
+    let x = min(max(z.x, half), 1 - half), y = min(max(z.y, half), 1 - half)
+    // Core Image counts from the bottom.
+    return CGAffineTransform(translationX: -x * size.width, y: -(1 - y) * size.height)
+      .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+      .concatenating(CGAffineTransform(translationX: size.width / 2, y: size.height / 2))
+  }
+
+  /// The shapes at a time, or nil when there are none. Made again only when that changes.
+  func shapes(at us: Int64) -> CIImage? {
+    let now = shapes.indices.filter { us >= shapes[$0].startUs && us < shapes[$0].endUs }
+    if let shownShapes, shownShapes.key == now { return shownShapes.image }
+    let image = now.isEmpty ? nil : layer { context in now.forEach { draw(shapes[$0], context) } }
+    shownShapes = (now, image)
     return image
+  }
+
+  func texts(at us: Int64) -> CIImage? {
+    let now = texts.indices.filter { us >= texts[$0].startUs && us < texts[$0].endUs }
+    if let shownTexts, shownTexts.key == now { return shownTexts.image }
+    let image = now.isEmpty ? nil : layer { _ in now.forEach { draw(texts[$0]) } }
+    shownTexts = (now, image)
+    return image
+  }
+
+  private func layer(_ draw: (CGContext) -> Void) -> CIImage? {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = false
+    format.preferredRange = .standard
+    let drawn = UIGraphicsImageRenderer(size: size, format: format).image { draw($0.cgContext) }
+    return drawn.cgImage.map { CIImage(cgImage: $0, options: [.colorSpace: NSNull()]) }
   }
 
   private func color(_ argb: Int64, alpha: CGFloat? = nil) -> UIColor {

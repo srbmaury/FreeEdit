@@ -102,7 +102,7 @@ enum PlanBuilder {
   fileprivate static func frames(
     _ plan: EditPlan, clips: [PlanFrames.Layer], size: CGSize, frameDuration: CMTime
   ) -> AVMutableVideoComposition {
-    let drawing = PlanDrawing(texts: plan.texts, marks: plan.marks, size: size)
+    let drawing = PlanDrawing(texts: plan.texts, marks: plan.marks, zooms: plan.zooms, size: size)
     var instructions: [PlanFrames] = []
     for (i, layer) in clips.enumerated() {
       let clip = layer.clip

@@ -252,6 +252,10 @@ class PlanClip {
     this.noiseKept,
     required this.look,
     required this.lookIntensity,
+    required this.cropX,
+    required this.cropY,
+    required this.cropW,
+    required this.cropH,
   });
 
   String uri;
@@ -278,6 +282,15 @@ class PlanClip {
 
   double lookIntensity;
 
+  /// The part of the picture that is shown, in fractions of it.
+  double cropX;
+
+  double cropY;
+
+  double cropW;
+
+  double cropH;
+
   List<Object?> _toList() {
     return <Object?>[
       uri,
@@ -291,6 +304,10 @@ class PlanClip {
       noiseKept,
       look,
       lookIntensity,
+      cropX,
+      cropY,
+      cropW,
+      cropH,
     ];
   }
 
@@ -312,6 +329,10 @@ class PlanClip {
       noiseKept: result[8] as double?,
       look: result[9]! as String,
       lookIntensity: result[10]! as double,
+      cropX: result[11]! as double,
+      cropY: result[12]! as double,
+      cropW: result[13]! as double,
+      cropH: result[14]! as double,
     );
   }
 
@@ -334,7 +355,11 @@ class PlanClip {
         _deepEquals(volume, other.volume) &&
         _deepEquals(noiseKept, other.noiseKept) &&
         _deepEquals(look, other.look) &&
-        _deepEquals(lookIntensity, other.lookIntensity);
+        _deepEquals(lookIntensity, other.lookIntensity) &&
+        _deepEquals(cropX, other.cropX) &&
+        _deepEquals(cropY, other.cropY) &&
+        _deepEquals(cropW, other.cropW) &&
+        _deepEquals(cropH, other.cropH);
   }
 
   @override
@@ -343,7 +368,7 @@ class PlanClip {
 
   @override
   String toString() {
-    return 'PlanClip(uri: $uri, sourceDurationUs: $sourceDurationUs, inUs: $inUs, outUs: $outUs, speed: $speed, fadeUs: $fadeUs, hasAudio: $hasAudio, volume: $volume, noiseKept: $noiseKept, look: $look, lookIntensity: $lookIntensity)';
+    return 'PlanClip(uri: $uri, sourceDurationUs: $sourceDurationUs, inUs: $inUs, outUs: $outUs, speed: $speed, fadeUs: $fadeUs, hasAudio: $hasAudio, volume: $volume, noiseKept: $noiseKept, look: $look, lookIntensity: $lookIntensity, cropX: $cropX, cropY: $cropY, cropW: $cropW, cropH: $cropH)';
   }
 }
 
@@ -520,6 +545,82 @@ class PlanMark {
   @override
   String toString() {
     return 'PlanMark(kind: $kind, x: $x, y: $y, w: $w, h: $h, color: $color, left: $left, down: $down, startUs: $startUs, endUs: $endUs)';
+  }
+}
+
+/// Shows a part of the picture larger, with whatever was put on it. Text stays
+/// as it is. [x] and [y] are the middle of the part, in fractions of the canvas.
+class PlanZoom {
+  PlanZoom({
+    required this.startUs,
+    required this.endUs,
+    required this.easeInUs,
+    required this.easeOutUs,
+    required this.scale,
+    required this.x,
+    required this.y,
+  });
+
+  int startUs;
+
+  int endUs;
+
+  int easeInUs;
+
+  int easeOutUs;
+
+  double scale;
+
+  double x;
+
+  double y;
+
+  List<Object?> _toList() {
+    return <Object?>[startUs, endUs, easeInUs, easeOutUs, scale, x, y];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlanZoom decode(Object result) {
+    result as List<Object?>;
+    return PlanZoom(
+      startUs: result[0]! as int,
+      endUs: result[1]! as int,
+      easeInUs: result[2]! as int,
+      easeOutUs: result[3]! as int,
+      scale: result[4]! as double,
+      x: result[5]! as double,
+      y: result[6]! as double,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlanZoom || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(startUs, other.startUs) &&
+        _deepEquals(endUs, other.endUs) &&
+        _deepEquals(easeInUs, other.easeInUs) &&
+        _deepEquals(easeOutUs, other.easeOutUs) &&
+        _deepEquals(scale, other.scale) &&
+        _deepEquals(x, other.x) &&
+        _deepEquals(y, other.y);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlanZoom(startUs: $startUs, endUs: $endUs, easeInUs: $easeInUs, easeOutUs: $easeOutUs, scale: $scale, x: $x, y: $y)';
   }
 }
 
@@ -700,6 +801,7 @@ class EditPlan {
     required this.texts,
     required this.narrations,
     required this.marks,
+    required this.zooms,
     required this.width,
     required this.height,
     required this.fill,
@@ -714,6 +816,8 @@ class EditPlan {
   List<PlanNarration> narrations;
 
   List<PlanMark> marks;
+
+  List<PlanZoom> zooms;
 
   int width;
 
@@ -731,6 +835,7 @@ class EditPlan {
       texts,
       narrations,
       marks,
+      zooms,
       width,
       height,
       fill,
@@ -750,11 +855,12 @@ class EditPlan {
       texts: (result[1]! as List<Object?>).cast<PlanText>(),
       narrations: (result[2]! as List<Object?>).cast<PlanNarration>(),
       marks: (result[3]! as List<Object?>).cast<PlanMark>(),
-      width: result[4]! as int,
-      height: result[5]! as int,
-      fill: result[6]! as bool,
-      hasVideo: result[7]! as bool,
-      hasAudio: result[8]! as bool,
+      zooms: (result[4]! as List<Object?>).cast<PlanZoom>(),
+      width: result[5]! as int,
+      height: result[6]! as int,
+      fill: result[7]! as bool,
+      hasVideo: result[8]! as bool,
+      hasAudio: result[9]! as bool,
     );
   }
 
@@ -771,6 +877,7 @@ class EditPlan {
         _deepEquals(texts, other.texts) &&
         _deepEquals(narrations, other.narrations) &&
         _deepEquals(marks, other.marks) &&
+        _deepEquals(zooms, other.zooms) &&
         _deepEquals(width, other.width) &&
         _deepEquals(height, other.height) &&
         _deepEquals(fill, other.fill) &&
@@ -784,7 +891,7 @@ class EditPlan {
 
   @override
   String toString() {
-    return 'EditPlan(clips: $clips, texts: $texts, narrations: $narrations, marks: $marks, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
+    return 'EditPlan(clips: $clips, texts: $texts, narrations: $narrations, marks: $marks, zooms: $zooms, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
   }
 }
 
@@ -1183,32 +1290,35 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlanMark) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is PlanNarration) {
+    } else if (value is PlanZoom) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechVoice) {
+    } else if (value is PlanNarration) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechResult) {
+    } else if (value is SpeechVoice) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is EditPlan) {
+    } else if (value is SpeechResult) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is ExportRequest) {
+    } else if (value is EditPlan) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is ExportEvent) {
+    } else if (value is ExportRequest) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is ExportStatus) {
+    } else if (value is ExportEvent) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewTextures) {
+    } else if (value is ExportStatus) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewState) {
+    } else if (value is PreviewTextures) {
       buffer.putUint8(144);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewState) {
+      buffer.putUint8(145);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1235,22 +1345,24 @@ class _PigeonCodec extends StandardMessageCodec {
       case 135:
         return PlanMark.decode(readValue(buffer)!);
       case 136:
-        return PlanNarration.decode(readValue(buffer)!);
+        return PlanZoom.decode(readValue(buffer)!);
       case 137:
-        return SpeechVoice.decode(readValue(buffer)!);
+        return PlanNarration.decode(readValue(buffer)!);
       case 138:
-        return SpeechResult.decode(readValue(buffer)!);
+        return SpeechVoice.decode(readValue(buffer)!);
       case 139:
-        return EditPlan.decode(readValue(buffer)!);
+        return SpeechResult.decode(readValue(buffer)!);
       case 140:
-        return ExportRequest.decode(readValue(buffer)!);
+        return EditPlan.decode(readValue(buffer)!);
       case 141:
-        return ExportEvent.decode(readValue(buffer)!);
+        return ExportRequest.decode(readValue(buffer)!);
       case 142:
-        return ExportStatus.decode(readValue(buffer)!);
+        return ExportEvent.decode(readValue(buffer)!);
       case 143:
-        return PreviewTextures.decode(readValue(buffer)!);
+        return ExportStatus.decode(readValue(buffer)!);
       case 144:
+        return PreviewTextures.decode(readValue(buffer)!);
+      case 145:
         return PreviewState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

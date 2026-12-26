@@ -69,6 +69,8 @@ class MediaEngine implements MediaEvents {
       ? e.message
       : 'Something went wrong. Please try again.';
 
+  static int _ease(Zoom z) => math.min(kZoomEaseUs, (z.endUs - z.startUs) ~/ 2);
+
   static EditPlan plan(EditDoc doc, {int shortSide = 1080}) {
     final canvas = doc.canvasFor(shortSide);
     return EditPlan(
@@ -91,6 +93,10 @@ class MediaEngine implements MediaEvents {
             noiseKept: c.noise.kept,
             look: c.look.name,
             lookIntensity: c.lookIntensity,
+            cropX: c.crop.x,
+            cropY: c.crop.y,
+            cropW: c.crop.w,
+            cropH: c.crop.h,
           ),
       ],
       marks: [
@@ -106,6 +112,19 @@ class MediaEngine implements MediaEvents {
             down: m.down,
             startUs: m.startUs,
             endUs: m.endUs,
+          ),
+      ],
+      zooms: [
+        for (final z in doc.zooms)
+          PlanZoom(
+            startUs: z.startUs,
+            endUs: z.endUs,
+            // A zoom from the start or to the end has nothing to move from.
+            easeInUs: z.startUs == 0 ? 0 : _ease(z),
+            easeOutUs: z.endUs >= doc.durationUs ? 0 : _ease(z),
+            scale: z.scale,
+            x: z.x,
+            y: z.y,
           ),
       ],
       narrations: [

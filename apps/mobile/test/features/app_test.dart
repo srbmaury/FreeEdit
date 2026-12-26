@@ -628,6 +628,58 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('a part of the picture is chosen and kept', (tester) async {
+    await openTool(tester, 'crop');
+    await tester.ensureVisible(find.text('Choose a part to keep'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose a part to keep'));
+    await tester.pumpAndSettle();
+    final picture = tester.getRect(find.byType(MarkOutline));
+    await tester.dragFrom(
+      picture.bottomRight - const Offset(4, 4),
+      Offset(-picture.width / 2, 0),
+    );
+    await tester.pumpAndSettle();
+    // The whole picture stays visible while choosing.
+    expect(host.plan!.clips.single.cropW, 1);
+    await tester.ensureVisible(find.text('See the result'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('See the result'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.clips.single.cropW, closeTo(.5, .1));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).clips.single.crop.w, closeTo(.5, .1));
+    await finish(tester);
+  });
+
+  testWidgets('a zoom is added, moved and applied', (tester) async {
+    await openTool(tester, 'zoom');
+    // The preview shows the whole picture while choosing the area.
+    expect(host.plan!.zooms, isEmpty);
+    final picture = tester.getRect(find.byType(MarkOutline));
+    await tester.dragFrom(picture.center, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Result'));
+    await tester.pumpAndSettle();
+    final zoom = host.plan!.zooms.single;
+    expect((zoom.scale, zoom.startUs, zoom.endUs), (1.5, 0, 3000000));
+    expect(zoom.x, closeTo(1 / 3, .001));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).zooms, hasLength(1));
+    await tester.tap(find.text('Zoom 1.5×'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete zoom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete zoom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).zooms, isEmpty);
+    await finish(tester);
+  });
+
   testWidgets('an arrow is added, then opened from the timeline', (
     tester,
   ) async {
