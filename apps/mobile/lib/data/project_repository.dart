@@ -133,7 +133,7 @@ class ProjectRepository {
     if (docs.values.any((doc) => doc == null)) return const [];
     Set<String> uris(Iterable<ProjectRow> list) => {
       for (final r in list)
-        for (final uri in _uris(docs[r.id]!)) uri,
+        for (final uri in docs[r.id]!.uris) uri,
     };
     return uris(rows.where((r) => r.id == id))
         .difference(uris(rows.where((r) => r.id != id)))
@@ -145,24 +145,12 @@ class ProjectRepository {
     final rows = await _db.select(_db.projects).get();
     final docs = [for (final r in rows) _tryDecode(r.doc)];
     if (docs.contains(null)) return const [];
-    final used = {for (final d in docs) ..._uris(d!)};
+    final used = {for (final d in docs) ...d!.uris};
     return [
       for (final u in uris)
         if (!used.contains(u)) u,
     ];
   }
-
-  static Iterable<String> _uris(EditDoc doc) =>
-      doc.sources.map((s) => s.uri).followedBy(_made(doc));
-
-  static Iterable<String> _made(EditDoc doc) => doc.narrations
-      .map((n) => n.uri)
-      .followedBy(
-        doc.marks.where((m) => m.kind == MarkKind.image).map((m) => m.uri),
-      )
-      .followedBy([
-        if (doc.backdrop case Backdrop(:final uri) when uri.isNotEmpty) uri,
-      ]);
 
   /// Narration and pictures every project uses, or null if a project can't be
   /// read.
@@ -171,7 +159,7 @@ class ProjectRepository {
       for (final r in await _db.select(_db.projects).get()) _tryDecode(r.doc),
     ];
     if (docs.contains(null)) return null;
-    return [for (final d in docs) ..._made(d!)];
+    return [for (final d in docs) ...d!.uris];
   }
 
   Future<Map<String, String>> settings() async => {

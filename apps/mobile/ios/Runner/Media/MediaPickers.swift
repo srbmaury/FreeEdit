@@ -26,7 +26,7 @@ final class MediaPickers: NSObject {
     if kind == .video { return try await videos(from: top, multiple: multiple) }
     if kind == .image { return try await picture(from: top) }
     let types: [UTType] =
-      kind == .audio ? [.audio] : [UTType(filenameExtension: "srt"), .plainText].compactMap { $0 }
+      kind == .project ? [.item] : kind == .audio ? [.audio] : [UTType(filenameExtension: "srt"), .plainText].compactMap { $0 }
     let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
     picker.allowsMultipleSelection = multiple
     picker.delegate = self
@@ -44,6 +44,20 @@ final class MediaPickers: NSObject {
         throw error
       }
     }.value
+  }
+
+  /// Asks where to save a file. False if the user chose nothing.
+  func export(_ file: URL) async throws -> Bool {
+    guard let top = MediaPickers.top, picked == nil, opened == nil else {
+      throw mediaError("picker", "The file picker could not open. Please try again.")
+    }
+    let picker = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
+    picker.delegate = self
+    let urls = await withCheckedContinuation { done in
+      opened = { done.resume(returning: $0) }
+      top.present(picker, animated: true)
+    }
+    return !urls.isEmpty
   }
 
   private func videos(from top: UIViewController, multiple: Bool) async throws -> [PickedFile] {

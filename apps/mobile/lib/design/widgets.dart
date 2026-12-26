@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -213,6 +214,37 @@ class ThumbImage extends StatelessWidget {
 
 /// Keeps messages above the toolbar or main button at the bottom of a screen.
 const kMessageMargin = EdgeInsets.fromLTRB(16, 0, 16, 88);
+
+/// Says that something is happening until [work] is done.
+Future<T> showWaiting<T>(
+  BuildContext context,
+  String text,
+  Future<T> work,
+) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = DialogRoute<void>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => PopScope(
+      canPop: false,
+      child: AlertDialog(
+        content: Row(
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(width: 16),
+            Expanded(child: Text(text)),
+          ],
+        ),
+      ),
+    ),
+  );
+  unawaited(navigator.push(route));
+  try {
+    return await work;
+  } finally {
+    if (navigator.mounted && route.isActive) navigator.removeRoute(route);
+  }
+}
 
 void showMessage(BuildContext context, String message) {
   ScaffoldMessenger.of(context)

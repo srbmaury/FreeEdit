@@ -19,6 +19,7 @@ import 'package:freeedit/domain/timeline.dart';
 import 'package:freeedit/features/export/export_controller.dart';
 import 'package:freeedit/features/narration/voices.dart';
 import 'package:freeedit/features/projects/new_project.dart';
+import 'package:freeedit/features/projects/project_files.dart';
 import 'package:freeedit/features/tools/tool.dart';
 import 'package:freeedit/services/ads/ads.dart';
 import 'package:freeedit/services/licenses.dart';
@@ -62,6 +63,24 @@ class FakeHost extends MediaHost {
     if (h > 1000) posters.add(u);
     return [''];
   }
+
+  ({String name, String header, List<String> uris})? projectFile;
+  @override
+  Future<bool> saveProject(
+    String name,
+    String header,
+    List<String> uris,
+    String? target,
+  ) async {
+    projectFile = (name: name, header: header, uris: uris);
+    return true;
+  }
+
+  @override
+  Future<OpenedProject> openProject(String uri) async => OpenedProject(
+    header: projectFile!.header,
+    uris: [for (final (i, _) in projectFile!.uris.indexed) 'file:///own$i'],
+  );
 
   String srt = '';
   @override
@@ -753,6 +772,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(host.plan!.backdrop, isNotNull);
     await finish(tester);
+  });
+
+  testWidgets('a project is saved as a file and opened again', (tester) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Projects').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.more_vert).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save as a file'));
+    await tester.pumpAndSettle();
+    final file = host.projectFile!;
+    expect(file.name, endsWith('.freeedit'));
+    // Where the media was is nobody else's business.
+    expect(file.header, isNot(contains(file.uris.first)));
+
+    await tester.tap(find.byTooltip('Open a project file'));
+    await tester.pumpAndSettle();
+    final rows = await db.select(db.projects).get();
+    expect(rows, hasLength(2));
+    expect(rows.last.doc, contains('file:///own0'));
+    expect(find.text('Trim'), findsOneWidget);
+    await finish(tester);
+  });
+
+  test('a project file can only use its own media', () {
+    final doc = const EditDoc().addMedia([
+      const MediaSource(
+        id: 's',
+        uri: 'content://mine',
+        name: 'a.mp4',
+        durationUs: 5000000,
+        width: 100,
+        height: 100,
+        hasVideo: true,
+        hasAudio: true,
+      ),
+    ], () => 'c');
+    final header = encodeProject('A', doc, ['content://mine']);
+    expect(
+      decodeProject(header, ['file:///b']).doc.sources.single.uri,
+      'file:///b',
+    );
+    for (final uri in ['file:///data/app/db', 'file:1', 'file:-1']) {
+      expect(
+        () => decodeProject(header.replaceAll('file:0', uri), ['file:///b']),
+        throwsFormatException,
+      );
+    }
+    expect(() => decodeProject('{}', const []), throwsFormatException);
   });
 
   testWidgets('a zoom is added, moved and applied', (tester) async {

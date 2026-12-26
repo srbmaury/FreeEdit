@@ -7,8 +7,9 @@ import '../../data/project_repository.dart';
 import '../../design/theme.dart';
 import '../../design/widgets.dart';
 import '../../domain/format.dart';
+import 'project_files.dart';
 
-enum _Action { rename, duplicate, delete }
+enum _Action { rename, duplicate, save, delete }
 
 class ProjectTile extends ConsumerWidget {
   const ProjectTile(this.project, {super.key});
@@ -84,6 +85,10 @@ class ProjectTile extends ConsumerWidget {
                         child: Text('Duplicate'),
                       ),
                       const PopupMenuItem(
+                        value: _Action.save,
+                        child: Text('Save as a file'),
+                      ),
+                      const PopupMenuItem(
                         value: _Action.delete,
                         child: Text('Delete'),
                       ),
@@ -108,6 +113,8 @@ class ProjectTile extends ConsumerWidget {
         if (name != null) await repo.rename(project.id, name);
       case _Action.duplicate:
         await repo.duplicate(project.id);
+      case _Action.save:
+        await saveProjectFile(context, ref, project);
       case _Action.delete:
         final yes = await confirm(
           context,

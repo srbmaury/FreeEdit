@@ -19,6 +19,7 @@
 		FE0000000000000000000003 /* MediaApi.g.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0000000000000000000002 /* MediaApi.g.swift */; };
 		FE0000000000000000000005 /* MediaFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0000000000000000000004 /* MediaFiles.swift */; };
 		FE0000000000000000000007 /* NoiseRemover.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0000000000000000000006 /* NoiseRemover.swift */; };
+		FE00000000000000000000A2 /* ProjectFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE00000000000000000000A1 /* ProjectFiles.swift */; };
 		FE0000000000000000000009 /* PlanBuilder.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0000000000000000000008 /* PlanBuilder.swift */; };
 		FE000000000000000000000B /* PlanCompositor.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE000000000000000000000A /* PlanCompositor.swift */; };
 		FE000000000000000000000D /* PreviewEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE000000000000000000000C /* PreviewEngine.swift */; };
@@ -75,6 +76,7 @@
 		FE0000000000000000000002 /* MediaApi.g.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaApi.g.swift; sourceTree = "<group>"; };
 		FE0000000000000000000004 /* MediaFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaFiles.swift; sourceTree = "<group>"; };
 		FE0000000000000000000006 /* NoiseRemover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NoiseRemover.swift; sourceTree = "<group>"; };
+		FE00000000000000000000A1 /* ProjectFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectFiles.swift; sourceTree = "<group>"; };
 		FE0000000000000000000008 /* PlanBuilder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanBuilder.swift; sourceTree = "<group>"; };
 		FE000000000000000000000A /* PlanCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlanCompositor.swift; sourceTree = "<group>"; };
 		FE000000000000000000000C /* PreviewEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreviewEngine.swift; sourceTree = "<group>"; };
@@ -145,6 +147,7 @@
 				FE0000000000000000000002 /* MediaApi.g.swift */,
 				FE0000000000000000000004 /* MediaFiles.swift */,
 				FE0000000000000000000006 /* NoiseRemover.swift */,
+				FE00000000000000000000A1 /* ProjectFiles.swift */,
 				FE0000000000000000000008 /* PlanBuilder.swift */,
 				FE000000000000000000000A /* PlanCompositor.swift */,
 				FE000000000000000000000C /* PreviewEngine.swift */,
@@ -335,6 +338,7 @@
 				FE0000000000000000000003 /* MediaApi.g.swift in Sources */,
 				FE0000000000000000000005 /* MediaFiles.swift in Sources */,
 				FE0000000000000000000007 /* NoiseRemover.swift in Sources */,
+				FE00000000000000000000A2 /* ProjectFiles.swift in Sources */,
 				FE0000000000000000000009 /* PlanBuilder.swift in Sources */,
 				FE000000000000000000000B /* PlanCompositor.swift in Sources */,
 				FE000000000000000000000D /* PreviewEngine.swift in Sources */,

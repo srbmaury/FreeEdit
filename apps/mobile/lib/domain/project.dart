@@ -703,9 +703,9 @@ class Narration {
 
   int get endUs => startUs + durationUs;
 
-  Narration copyWith({int? startUs, double? volume}) => Narration(
+  Narration copyWith({int? startUs, double? volume, String? uri}) => Narration(
     id: id,
-    uri: uri,
+    uri: uri ?? this.uri,
     text: text,
     voice: voice,
     durationUs: durationUs,
@@ -864,6 +864,29 @@ class EditDoc {
     );
     return (w: c.width * k / o.width, h: c.height * k / o.height);
   }
+
+  /// Every file this edit uses.
+  Set<String> get uris => {
+    for (final s in sources) s.uri,
+    for (final n in narrations) n.uri,
+    for (final m in marks)
+      if (m.kind == MarkKind.image) m.uri,
+    if (backdrop case Backdrop(:final uri) when uri.isNotEmpty) uri,
+  };
+
+  /// The same edit with its files somewhere else.
+  EditDoc withUris(String Function(String) to) => copyWith(
+    sources: [for (final s in sources) s.withUri(to(s.uri))],
+    narrations: [for (final n in narrations) n.copyWith(uri: to(n.uri))],
+    marks: [
+      for (final m in marks)
+        m.kind == MarkKind.image ? m.copyWith(uri: to(m.uri)) : m,
+    ],
+    backdrop: () => switch (backdrop) {
+      final b? when b.uri.isNotEmpty => b.copyWith(uri: to(b.uri)),
+      final b => b,
+    },
+  );
 
   /// Without what changes where things are on the preview.
   EditDoc get flat => copyWith(zooms: const [], backdrop: () => null);

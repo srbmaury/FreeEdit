@@ -28,6 +28,17 @@ class MediaPickers(activity: ComponentActivity) {
         ActivityResultContracts.OpenMultipleDocuments()
     ) { deliver(it) }
 
+    private val created = activity.registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { deliver(listOfNotNull(it)) }
+
+    /** Asks where to save a new file. */
+    fun create(name: String, callback: (List<Uri>) -> Unit) {
+        deliver(emptyList())
+        pending = callback
+        created.launch(name)
+    }
+
     fun pick(kind: PickKind, multiple: Boolean, callback: (List<Uri>) -> Unit) {
         deliver(emptyList()) // A second request replaces an unanswered one.
         pending = callback
@@ -43,6 +54,8 @@ class MediaPickers(activity: ComponentActivity) {
                 PickVisualMediaRequest.Builder().setMediaType(PickVisualMedia.ImageOnly).build()
             )
             PickKind.AUDIO -> arrayOf("audio/*").let { if (multiple) documents.launch(it) else document.launch(it) }
+            // No file manager knows this type, so the content is checked after opening.
+            PickKind.PROJECT -> document.launch(arrayOf("*/*"))
             // Few file managers know the subtitle type, so the content is checked after opening.
             PickKind.SUBTITLES -> document.launch(arrayOf("application/x-subrip", "text/*", "application/octet-stream"))
         }

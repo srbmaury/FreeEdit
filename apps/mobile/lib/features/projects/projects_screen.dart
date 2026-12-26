@@ -5,6 +5,7 @@ import '../../app/providers.dart';
 import '../../design/widgets.dart';
 import '../../services/ads/ads.dart';
 import 'new_project.dart';
+import 'project_files.dart';
 import 'project_tile.dart';
 
 enum _Sort { recent, name, longest }
@@ -26,6 +27,11 @@ class _ProjectsScreenState extends ConsumerState<ProjectsScreen> {
       appBar: AppBar(
         title: const Text('Projects'),
         actions: [
+          IconButton(
+            tooltip: 'Open a project file',
+            onPressed: () => openProjectFile(context, ref),
+            icon: const Icon(Icons.file_open_outlined),
+          ),
           PopupMenuButton<_Sort>(
             tooltip: 'Sort projects',
             icon: const Icon(Icons.sort),

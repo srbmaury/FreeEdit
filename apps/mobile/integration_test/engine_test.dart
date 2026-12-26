@@ -786,6 +786,37 @@ void main() {
     await playToEnd(doc, [2 * s]);
   });
 
+  testWidgets('saves a project file and opens it', (_) async {
+    final target = '${_samples.path}/trip.freeedit';
+    final uris = [file('talk.mp4'), file('voice.m4a')];
+    const header = '{"name":"Trip é"}';
+    expect(await host.saveProject('x', header, uris, 'file://$target'), true);
+    // Opening can use up the picked copy, so each time gets its own.
+    var n = 0;
+    Future<OpenedProject> read(List<int> bytes) {
+      final copy = File('$target${n++}')..writeAsBytesSync(bytes);
+      return host.openProject('file://${copy.path}');
+    }
+
+    final whole = File(target).readAsBytesSync();
+    final opened = await read(whole);
+    expect(opened.header, header);
+    for (final (i, uri) in opened.uris.indexed) {
+      final was = await host.probe(uris[i]), now = await host.probe(uri);
+      expect((now.durationUs, now.sizeBytes), (was.durationUs, was.sizeBytes));
+    }
+    await host.releaseUris(opened.uris);
+    expect(await host.canRead(opened.uris.first), false);
+    for (final bad in [
+      whole.sublist(0, whole.length - 2),
+      whole.sublist(0, whole.length ~/ 2),
+      [1, 2, 3],
+      File('${_samples.path}/broken.mp4').readAsBytesSync(),
+    ]) {
+      await expectLater(read(bad), throwsA(isA<PlatformException>()));
+    }
+  });
+
   testWidgets('saves only the sound', (_) async {
     final doc = await open(['talk.mp4']);
     expectDone(await export(doc, audioOnly: true), doc);

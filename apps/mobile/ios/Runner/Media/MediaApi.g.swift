@@ -193,6 +193,7 @@ enum PickKind: Int, CaseIterable {
   case audio = 1
   case subtitles = 2
   case image = 3
+  case project = 4
 }
 
 enum ExportPhase: Int, CaseIterable {
@@ -251,6 +252,47 @@ struct PickedFile: Hashable, CustomStringConvertible {
 
   public var description: String {
     return "PickedFile(uri: \(String(describing: uri)), name: \(String(describing: name)), width: \(String(describing: width)), height: \(String(describing: height)))"
+  }
+}
+
+/// Generated class from Pigeon that represents data sent in messages.
+struct OpenedProject: Hashable, CustomStringConvertible {
+  var header: String
+  /// The app's own copies of the files, in the order they were saved.
+  var uris: [String]
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> OpenedProject? {
+    let header = pigeonVar_list[0] as! String
+    let uris = pigeonVar_list[1] as! [String]
+
+    return OpenedProject(
+      header: header,
+      uris: uris
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      header,
+      uris,
+    ]
+  }
+  static func == (lhs: OpenedProject, rhs: OpenedProject) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MediaApiPigeonInternal.deepEquals(lhs.header, rhs.header) && MediaApiPigeonInternal.deepEquals(lhs.uris, rhs.uris)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("OpenedProject")
+    MediaApiPigeonInternal.deepHash(value: header, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: uris, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "OpenedProject(header: \(String(describing: header)), uris: \(String(describing: uris)))"
   }
 }
 
@@ -1397,36 +1439,38 @@ private class MediaApiPigeonCodecReader: FlutterStandardReader {
     case 131:
       return PickedFile.fromList(self.readValue() as! [Any?])
     case 132:
-      return ProbeResult.fromList(self.readValue() as! [Any?])
+      return OpenedProject.fromList(self.readValue() as! [Any?])
     case 133:
-      return PlanClip.fromList(self.readValue() as! [Any?])
+      return ProbeResult.fromList(self.readValue() as! [Any?])
     case 134:
-      return PlanText.fromList(self.readValue() as! [Any?])
+      return PlanClip.fromList(self.readValue() as! [Any?])
     case 135:
-      return PlanStroke.fromList(self.readValue() as! [Any?])
+      return PlanText.fromList(self.readValue() as! [Any?])
     case 136:
-      return PlanMark.fromList(self.readValue() as! [Any?])
+      return PlanStroke.fromList(self.readValue() as! [Any?])
     case 137:
-      return PlanZoom.fromList(self.readValue() as! [Any?])
+      return PlanMark.fromList(self.readValue() as! [Any?])
     case 138:
-      return PlanBackdrop.fromList(self.readValue() as! [Any?])
+      return PlanZoom.fromList(self.readValue() as! [Any?])
     case 139:
-      return PlanNarration.fromList(self.readValue() as! [Any?])
+      return PlanBackdrop.fromList(self.readValue() as! [Any?])
     case 140:
-      return SpeechVoice.fromList(self.readValue() as! [Any?])
+      return PlanNarration.fromList(self.readValue() as! [Any?])
     case 141:
-      return SpeechResult.fromList(self.readValue() as! [Any?])
+      return SpeechVoice.fromList(self.readValue() as! [Any?])
     case 142:
-      return EditPlan.fromList(self.readValue() as! [Any?])
+      return SpeechResult.fromList(self.readValue() as! [Any?])
     case 143:
-      return ExportRequest.fromList(self.readValue() as! [Any?])
+      return EditPlan.fromList(self.readValue() as! [Any?])
     case 144:
-      return ExportEvent.fromList(self.readValue() as! [Any?])
+      return ExportRequest.fromList(self.readValue() as! [Any?])
     case 145:
-      return ExportStatus.fromList(self.readValue() as! [Any?])
+      return ExportEvent.fromList(self.readValue() as! [Any?])
     case 146:
-      return PreviewTextures.fromList(self.readValue() as! [Any?])
+      return ExportStatus.fromList(self.readValue() as! [Any?])
     case 147:
+      return PreviewTextures.fromList(self.readValue() as! [Any?])
+    case 148:
       return PreviewState.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1445,53 +1489,56 @@ private class MediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PickedFile {
       super.writeByte(131)
       super.writeValue(value.toList())
-    } else if let value = value as? ProbeResult {
+    } else if let value = value as? OpenedProject {
       super.writeByte(132)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanClip {
+    } else if let value = value as? ProbeResult {
       super.writeByte(133)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanText {
+    } else if let value = value as? PlanClip {
       super.writeByte(134)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanStroke {
+    } else if let value = value as? PlanText {
       super.writeByte(135)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanMark {
+    } else if let value = value as? PlanStroke {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanZoom {
+    } else if let value = value as? PlanMark {
       super.writeByte(137)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanBackdrop {
+    } else if let value = value as? PlanZoom {
       super.writeByte(138)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanNarration {
+    } else if let value = value as? PlanBackdrop {
       super.writeByte(139)
       super.writeValue(value.toList())
-    } else if let value = value as? SpeechVoice {
+    } else if let value = value as? PlanNarration {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? SpeechResult {
+    } else if let value = value as? SpeechVoice {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? EditPlan {
+    } else if let value = value as? SpeechResult {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportRequest {
+    } else if let value = value as? EditPlan {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportEvent {
+    } else if let value = value as? ExportRequest {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportStatus {
+    } else if let value = value as? ExportEvent {
       super.writeByte(145)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewTextures {
+    } else if let value = value as? ExportStatus {
       super.writeByte(146)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewState {
+    } else if let value = value as? PreviewTextures {
       super.writeByte(147)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewState {
+      super.writeByte(148)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1520,6 +1567,10 @@ protocol MediaHost {
   func probe(uri: String) async throws -> ProbeResult
   func canRead(uri: String) throws -> Bool
   func readText(uri: String, maxBytes: Int64) async throws -> String
+  /// Saves [header] and copies of the files as one project file where the user
+  /// chooses, or at [target] in tests. False if the user chose nothing.
+  func saveProject(fileName: String, header: String, uris: [String], target: String?) async throws -> Bool
+  func openProject(uri: String) async throws -> OpenedProject
   /// JPEG file paths in the app cache, one per requested time.
   func thumbnails(uri: String, timesUs: [Int64], heightPx: Int64) async throws -> [String]
   /// Peak level in dBFS for each [windowUs] of audio.
@@ -1628,6 +1679,45 @@ class MediaHostSetup {
       }
     } else {
       readTextChannel.setMessageHandler(nil)
+    }
+    /// Saves [header] and copies of the files as one project file where the user
+    /// chooses, or at [target] in tests. False if the user chose nothing.
+    let saveProjectChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.saveProject\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      saveProjectChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let fileNameArg = args[0] as! String
+        let headerArg = args[1] as! String
+        let urisArg = args[2] as! [String]
+        let targetArg: String? = nilOrValue(args[3])
+        Task { @MainActor in
+          do {
+            let result = try await api.saveProject(fileName: fileNameArg, header: headerArg, uris: urisArg, target: targetArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      saveProjectChannel.setMessageHandler(nil)
+    }
+    let openProjectChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.openProject\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      openProjectChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let uriArg = args[0] as! String
+        Task { @MainActor in
+          do {
+            let result = try await api.openProject(uri: uriArg)
+            reply(wrapResult(result))
+          } catch {
+            reply(wrapError(error))
+          }
+        }
+      }
+    } else {
+      openProjectChannel.setMessageHandler(nil)
     }
     /// JPEG file paths in the app cache, one per requested time.
     let thumbnailsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.thumbnails\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)

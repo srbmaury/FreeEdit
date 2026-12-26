@@ -29,32 +29,14 @@ Future<void> startProject(
   };
   if (kind == null || !context.mounted) return;
   final media = ref.read(mediaProvider);
-  final navigator = Navigator.of(context, rootNavigator: true);
-  var waiting = false;
   try {
-    final picking = media.import(kind);
     // Large files may need copying, so say that something is happening.
-    waiting = true;
-    showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const PopScope(
-        canPop: false,
-        child: AlertDialog(
-          content: Row(
-            children: [
-              CircularProgressIndicator(),
-              SizedBox(width: 16),
-              Expanded(child: Text('Opening media…')),
-            ],
-          ),
-        ),
-      ),
+    final result = await showWaiting(
+      context,
+      'Opening media…',
+      media.import(kind),
     );
-    final result = await picking;
     if (!context.mounted) return;
-    navigator.pop();
-    waiting = false;
     if (result.problems.isNotEmpty) {
       showMessage(context, result.problems.join('\n'));
     }
@@ -80,7 +62,6 @@ Future<void> startProject(
     }
   } catch (e) {
     if (!context.mounted) return;
-    if (waiting) navigator.pop();
     showMessage(
       context,
       e is EditException ? e.message : MediaEngine.errorText(e),

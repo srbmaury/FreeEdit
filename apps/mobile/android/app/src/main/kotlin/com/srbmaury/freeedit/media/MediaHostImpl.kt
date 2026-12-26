@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import com.srbmaury.freeedit.MediaPickers
 import io.flutter.embedding.engine.FlutterEngine
@@ -75,7 +76,7 @@ class MediaHostImpl(
             uris.map {
                 val name = MediaFiles.name(activity, it)
                 when (kind) {
-                    PickKind.SUBTITLES -> PickedFile(it.toString(), name)
+                    PickKind.SUBTITLES, PickKind.PROJECT -> PickedFile(it.toString(), name)
                     PickKind.IMAGE -> picture(it, name)
                     else -> PickedFile(keep(it).toString(), name)
                 }
@@ -155,6 +156,35 @@ class MediaHostImpl(
                 String(buffer, 0, n, Charsets.UTF_8)
             }
         }
+
+    override suspend fun saveProject(fileName: String, header: String, uris: List<String>, target: String?): Boolean {
+        val place = target?.let(Uri::parse) ?: try {
+            suspendCancellableCoroutine<List<Uri>> { result -> pickers.create(fileName) { result.resume(it) } }
+        } catch (e: RuntimeException) {
+            throw FlutterError("picker", "No app on this phone can save files.")
+        }.firstOrNull() ?: return false
+        background {
+            try {
+                activity.contentResolver.openOutputStream(place, "wt")!!.use {
+                    ProjectFiles.write(activity, it, header, uris)
+                }
+            } catch (e: Exception) {
+                // Half a file would only look like a project.
+                try {
+                    if (target == null) DocumentsContract.deleteDocument(activity.contentResolver, place)
+                } catch (_: Exception) {
+                }
+                throw if (e is IOException && e !is FileNotFoundException) {
+                    IOException("The project could not be saved. Check that there is enough free storage.")
+                } else e
+            }
+        }
+        return true
+    }
+
+    override suspend fun openProject(uri: String): OpenedProject = background {
+        activity.contentResolver.openInputStream(Uri.parse(uri))!!.use { ProjectFiles.read(it, copies) }
+    }
 
     override suspend fun thumbnails(uri: String, timesUs: List<Long>, heightPx: Long): List<String> =
         background { MediaFiles.thumbnails(activity, Uri.parse(uri), timesUs, heightPx.toInt()) }

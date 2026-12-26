@@ -111,7 +111,7 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
-enum PickKind { video, audio, subtitles, image }
+enum PickKind { video, audio, subtitles, image, project }
 
 enum ExportPhase { encoding, saving, done, failed, cancelled }
 
@@ -167,6 +167,52 @@ class PickedFile {
   @override
   String toString() {
     return 'PickedFile(uri: $uri, name: $name, width: $width, height: $height)';
+  }
+}
+
+class OpenedProject {
+  OpenedProject({required this.header, required this.uris});
+
+  String header;
+
+  /// The app's own copies of the files, in the order they were saved.
+  List<String> uris;
+
+  List<Object?> _toList() {
+    return <Object?>[header, uris];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static OpenedProject decode(Object result) {
+    result as List<Object?>;
+    return OpenedProject(
+      header: result[0]! as String,
+      uris: (result[1]! as List<Object?>).cast<String>(),
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! OpenedProject || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(header, other.header) && _deepEquals(uris, other.uris);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'OpenedProject(header: $header, uris: $uris)';
   }
 }
 
@@ -1522,53 +1568,56 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PickedFile) {
       buffer.putUint8(131);
       writeValue(buffer, value.encode());
-    } else if (value is ProbeResult) {
+    } else if (value is OpenedProject) {
       buffer.putUint8(132);
       writeValue(buffer, value.encode());
-    } else if (value is PlanClip) {
+    } else if (value is ProbeResult) {
       buffer.putUint8(133);
       writeValue(buffer, value.encode());
-    } else if (value is PlanText) {
+    } else if (value is PlanClip) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is PlanStroke) {
+    } else if (value is PlanText) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is PlanMark) {
+    } else if (value is PlanStroke) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is PlanZoom) {
+    } else if (value is PlanMark) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is PlanBackdrop) {
+    } else if (value is PlanZoom) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is PlanNarration) {
+    } else if (value is PlanBackdrop) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechVoice) {
+    } else if (value is PlanNarration) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechResult) {
+    } else if (value is SpeechVoice) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is EditPlan) {
+    } else if (value is SpeechResult) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is ExportRequest) {
+    } else if (value is EditPlan) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is ExportEvent) {
+    } else if (value is ExportRequest) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is ExportStatus) {
+    } else if (value is ExportEvent) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewTextures) {
+    } else if (value is ExportStatus) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewState) {
+    } else if (value is PreviewTextures) {
       buffer.putUint8(147);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewState) {
+      buffer.putUint8(148);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1587,36 +1636,38 @@ class _PigeonCodec extends StandardMessageCodec {
       case 131:
         return PickedFile.decode(readValue(buffer)!);
       case 132:
-        return ProbeResult.decode(readValue(buffer)!);
+        return OpenedProject.decode(readValue(buffer)!);
       case 133:
-        return PlanClip.decode(readValue(buffer)!);
+        return ProbeResult.decode(readValue(buffer)!);
       case 134:
-        return PlanText.decode(readValue(buffer)!);
+        return PlanClip.decode(readValue(buffer)!);
       case 135:
-        return PlanStroke.decode(readValue(buffer)!);
+        return PlanText.decode(readValue(buffer)!);
       case 136:
-        return PlanMark.decode(readValue(buffer)!);
+        return PlanStroke.decode(readValue(buffer)!);
       case 137:
-        return PlanZoom.decode(readValue(buffer)!);
+        return PlanMark.decode(readValue(buffer)!);
       case 138:
-        return PlanBackdrop.decode(readValue(buffer)!);
+        return PlanZoom.decode(readValue(buffer)!);
       case 139:
-        return PlanNarration.decode(readValue(buffer)!);
+        return PlanBackdrop.decode(readValue(buffer)!);
       case 140:
-        return SpeechVoice.decode(readValue(buffer)!);
+        return PlanNarration.decode(readValue(buffer)!);
       case 141:
-        return SpeechResult.decode(readValue(buffer)!);
+        return SpeechVoice.decode(readValue(buffer)!);
       case 142:
-        return EditPlan.decode(readValue(buffer)!);
+        return SpeechResult.decode(readValue(buffer)!);
       case 143:
-        return ExportRequest.decode(readValue(buffer)!);
+        return EditPlan.decode(readValue(buffer)!);
       case 144:
-        return ExportEvent.decode(readValue(buffer)!);
+        return ExportRequest.decode(readValue(buffer)!);
       case 145:
-        return ExportStatus.decode(readValue(buffer)!);
+        return ExportEvent.decode(readValue(buffer)!);
       case 146:
-        return PreviewTextures.decode(readValue(buffer)!);
+        return ExportStatus.decode(readValue(buffer)!);
       case 147:
+        return PreviewTextures.decode(readValue(buffer)!);
+      case 148:
         return PreviewState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1719,6 +1770,53 @@ class MediaHost {
       isNullValid: false,
     );
     return pigeonVar_replyValue! as String;
+  }
+
+  /// Saves [header] and copies of the files as one project file where the user
+  /// chooses, or at [target] in tests. False if the user chose nothing.
+  Future<bool> saveProject(
+    String fileName,
+    String header,
+    List<String> uris,
+    String? target,
+  ) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.saveProject$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[fileName, header, uris, target],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as bool;
+  }
+
+  Future<OpenedProject> openProject(String uri) async {
+    final pigeonVar_channelName =
+        'dev.flutter.pigeon.freeedit.MediaHost.openProject$pigeonVar_messageChannelSuffix';
+    final pigeonVar_channel = BasicMessageChannel<Object?>(
+      pigeonVar_channelName,
+      pigeonChannelCodec,
+      binaryMessenger: pigeonVar_binaryMessenger,
+    );
+    final Future<Object?> pigeonVar_sendFuture = pigeonVar_channel.send(
+      <Object?>[uri],
+    );
+    final pigeonVar_replyList = await pigeonVar_sendFuture as List<Object?>?;
+    final Object? pigeonVar_replyValue = _extractReplyValueOrThrow(
+      pigeonVar_replyList,
+      pigeonVar_channelName,
+      isNullValid: false,
+    );
+    return pigeonVar_replyValue! as OpenedProject;
   }
 
   /// JPEG file paths in the app cache, one per requested time.

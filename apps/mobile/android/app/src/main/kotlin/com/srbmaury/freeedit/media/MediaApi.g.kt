@@ -203,7 +203,8 @@ enum class PickKind(val raw: Int) {
   VIDEO(0),
   AUDIO(1),
   SUBTITLES(2),
-  IMAGE(3);
+  IMAGE(3),
+  PROJECT(4);
 
   companion object {
     private val pigeonValues = values()
@@ -277,6 +278,48 @@ data class PickedFile (
   }
   override fun toString(): String {
     return "PickedFile(uri=$uri, name=$name, width=$width, height=$height)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
+data class OpenedProject (
+  val header: String,
+  /** The app's own copies of the files, in the order they were saved. */
+  val uris: List<String>
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): OpenedProject {
+      val header = pigeonVar_list[0] as String
+      val uris = pigeonVar_list[1] as List<String>
+      return OpenedProject(header, uris)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      header,
+      uris,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as OpenedProject
+    return MediaApiPigeonUtils.deepEquals(this.header, other.header) && MediaApiPigeonUtils.deepEquals(this.uris, other.uris)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.header)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.uris)
+    return result
+  }
+  override fun toString(): String {
+    return "OpenedProject(header=$header, uris=$uris)"
   }
 }
 
@@ -1355,80 +1398,85 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
       }
       132.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ProbeResult.fromList(it)
+          OpenedProject.fromList(it)
         }
       }
       133.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanClip.fromList(it)
+          ProbeResult.fromList(it)
         }
       }
       134.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanText.fromList(it)
+          PlanClip.fromList(it)
         }
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanStroke.fromList(it)
+          PlanText.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanMark.fromList(it)
+          PlanStroke.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanZoom.fromList(it)
+          PlanMark.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanBackdrop.fromList(it)
+          PlanZoom.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanNarration.fromList(it)
+          PlanBackdrop.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SpeechVoice.fromList(it)
+          PlanNarration.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SpeechResult.fromList(it)
+          SpeechVoice.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          EditPlan.fromList(it)
+          SpeechResult.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportRequest.fromList(it)
+          EditPlan.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportEvent.fromList(it)
+          ExportRequest.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportStatus.fromList(it)
+          ExportEvent.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewTextures.fromList(it)
+          ExportStatus.fromList(it)
         }
       }
       147.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewTextures.fromList(it)
+        }
+      }
+      148.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PreviewState.fromList(it)
         }
@@ -1450,68 +1498,72 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(131)
         writeValue(stream, value.toList())
       }
-      is ProbeResult -> {
+      is OpenedProject -> {
         stream.write(132)
         writeValue(stream, value.toList())
       }
-      is PlanClip -> {
+      is ProbeResult -> {
         stream.write(133)
         writeValue(stream, value.toList())
       }
-      is PlanText -> {
+      is PlanClip -> {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is PlanStroke -> {
+      is PlanText -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is PlanMark -> {
+      is PlanStroke -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is PlanZoom -> {
+      is PlanMark -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is PlanBackdrop -> {
+      is PlanZoom -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is PlanNarration -> {
+      is PlanBackdrop -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is SpeechVoice -> {
+      is PlanNarration -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is SpeechResult -> {
+      is SpeechVoice -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is EditPlan -> {
+      is SpeechResult -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is ExportRequest -> {
+      is EditPlan -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is ExportEvent -> {
+      is ExportRequest -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is ExportStatus -> {
+      is ExportEvent -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is PreviewTextures -> {
+      is ExportStatus -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is PreviewState -> {
+      is PreviewTextures -> {
         stream.write(147)
+        writeValue(stream, value.toList())
+      }
+      is PreviewState -> {
+        stream.write(148)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1526,6 +1578,12 @@ interface MediaHost {
   suspend fun probe(uri: String): ProbeResult
   fun canRead(uri: String): Boolean
   suspend fun readText(uri: String, maxBytes: Long): String
+  /**
+   * Saves [header] and copies of the files as one project file where the user
+   * chooses, or at [target] in tests. False if the user chose nothing.
+   */
+  suspend fun saveProject(fileName: String, header: String, uris: List<String>, target: String?): Boolean
+  suspend fun openProject(uri: String): OpenedProject
   /** JPEG file paths in the app cache, one per requested time. */
   suspend fun thumbnails(uri: String, timesUs: List<Long>, heightPx: Long): List<String>
   /** Peak level in dBFS for each [windowUs] of audio. */
@@ -1637,6 +1695,47 @@ interface MediaHost {
             CoroutineScope(Dispatchers.Main).launch {
               val wrapped: List<Any?> = try {
                 listOf(api.readText(uriArg, maxBytesArg))
+              } catch (exception: Throwable) {
+                MediaApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.saveProject$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val fileNameArg = args[0] as String
+            val headerArg = args[1] as String
+            val urisArg = args[2] as List<String>
+            val targetArg = args[3] as String?
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.saveProject(fileNameArg, headerArg, urisArg, targetArg))
+              } catch (exception: Throwable) {
+                MediaApiPigeonUtils.wrapError(exception)
+              }
+              reply.reply(wrapped)
+            }
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.openProject$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val uriArg = args[0] as String
+            CoroutineScope(Dispatchers.Main).launch {
+              val wrapped: List<Any?> = try {
+                listOf(api.openProject(uriArg))
               } catch (exception: Throwable) {
                 MediaApiPigeonUtils.wrapError(exception)
               }

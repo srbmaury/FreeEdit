@@ -11,7 +11,7 @@ import 'package:pigeon/pigeon.dart';
     kotlinOptions: KotlinOptions(package: 'com.srbmaury.freeedit.media'),
   ),
 )
-enum PickKind { video, audio, subtitles, image }
+enum PickKind { video, audio, subtitles, image, project }
 
 enum ExportPhase { encoding, saving, done, failed, cancelled }
 
@@ -23,6 +23,14 @@ class PickedFile {
   /// Only for pictures.
   int? width;
   int? height;
+}
+
+class OpenedProject {
+  OpenedProject(this.header, this.uris);
+  String header;
+
+  /// The app's own copies of the files, in the order they were saved.
+  List<String> uris;
 }
 
 class ProbeResult {
@@ -394,6 +402,18 @@ abstract class MediaHost {
   bool canRead(String uri);
   @async
   String readText(String uri, int maxBytes);
+
+  /// Saves [header] and copies of the files as one project file where the user
+  /// chooses, or at [target] in tests. False if the user chose nothing.
+  @async
+  bool saveProject(
+    String fileName,
+    String header,
+    List<String> uris,
+    String? target,
+  );
+  @async
+  OpenedProject openProject(String uri);
 
   /// JPEG file paths in the app cache, one per requested time.
   @async
