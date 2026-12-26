@@ -804,6 +804,196 @@ class PlanZoom {
   }
 }
 
+/// Replaces what is behind people: "blur", "color" or "image".
+class PlanBackground {
+  PlanBackground({
+    required this.mode,
+    required this.blur,
+    required this.color,
+    required this.uri,
+  });
+
+  String mode;
+
+  /// A fraction of the picture's short side.
+  double blur;
+
+  int color;
+
+  String uri;
+
+  List<Object?> _toList() {
+    return <Object?>[mode, blur, color, uri];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlanBackground decode(Object result) {
+    result as List<Object?>;
+    return PlanBackground(
+      mode: result[0]! as String,
+      blur: result[1]! as double,
+      color: result[2]! as int,
+      uri: result[3]! as String,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlanBackground || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(mode, other.mode) &&
+        _deepEquals(blur, other.blur) &&
+        _deepEquals(color, other.color) &&
+        _deepEquals(uri, other.uri);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlanBackground(mode: $mode, blur: $blur, color: $color, uri: $uri)';
+  }
+}
+
+/// A second video in a part of the picture, which it fills.
+class PlanPresenter {
+  PlanPresenter({
+    required this.uri,
+    required this.sourceDurationUs,
+    required this.startUs,
+    required this.inUs,
+    required this.outUs,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.radius,
+    this.outline,
+    required this.effect,
+    required this.hasAudio,
+    required this.volume,
+  });
+
+  String uri;
+
+  int sourceDurationUs;
+
+  /// The project's time, and the part of the recording that is shown from then.
+  int startUs;
+
+  int inUs;
+
+  int outUs;
+
+  /// The middle and size, as fractions of the canvas.
+  double x;
+
+  double y;
+
+  double w;
+
+  double h;
+
+  /// A fraction of the short side, up to .5 for a circle or a pill.
+  double radius;
+
+  int? outline;
+
+  /// "original", "blur" or "remove", for what is behind the person.
+  String effect;
+
+  bool hasAudio;
+
+  double volume;
+
+  List<Object?> _toList() {
+    return <Object?>[
+      uri,
+      sourceDurationUs,
+      startUs,
+      inUs,
+      outUs,
+      x,
+      y,
+      w,
+      h,
+      radius,
+      outline,
+      effect,
+      hasAudio,
+      volume,
+    ];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlanPresenter decode(Object result) {
+    result as List<Object?>;
+    return PlanPresenter(
+      uri: result[0]! as String,
+      sourceDurationUs: result[1]! as int,
+      startUs: result[2]! as int,
+      inUs: result[3]! as int,
+      outUs: result[4]! as int,
+      x: result[5]! as double,
+      y: result[6]! as double,
+      w: result[7]! as double,
+      h: result[8]! as double,
+      radius: result[9]! as double,
+      outline: result[10] as int?,
+      effect: result[11]! as String,
+      hasAudio: result[12]! as bool,
+      volume: result[13]! as double,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlanPresenter || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(uri, other.uri) &&
+        _deepEquals(sourceDurationUs, other.sourceDurationUs) &&
+        _deepEquals(startUs, other.startUs) &&
+        _deepEquals(inUs, other.inUs) &&
+        _deepEquals(outUs, other.outUs) &&
+        _deepEquals(x, other.x) &&
+        _deepEquals(y, other.y) &&
+        _deepEquals(w, other.w) &&
+        _deepEquals(h, other.h) &&
+        _deepEquals(radius, other.radius) &&
+        _deepEquals(outline, other.outline) &&
+        _deepEquals(effect, other.effect) &&
+        _deepEquals(hasAudio, other.hasAudio) &&
+        _deepEquals(volume, other.volume);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlanPresenter(uri: $uri, sourceDurationUs: $sourceDurationUs, startUs: $startUs, inUs: $inUs, outUs: $outUs, x: $x, y: $y, w: $w, h: $h, radius: $radius, outline: $outline, effect: $effect, hasAudio: $hasAudio, volume: $volume)';
+  }
+}
+
 /// Puts the finished picture on a backdrop of [width] by [height].
 class PlanBackdrop {
   PlanBackdrop({
@@ -1067,6 +1257,8 @@ class EditPlan {
     required this.marks,
     required this.zooms,
     this.backdrop,
+    this.background,
+    this.presenter,
     required this.levelSpeech,
     required this.fadeInUs,
     required this.fadeOutUs,
@@ -1088,6 +1280,10 @@ class EditPlan {
   List<PlanZoom> zooms;
 
   PlanBackdrop? backdrop;
+
+  PlanBackground? background;
+
+  PlanPresenter? presenter;
 
   /// Makes quiet speech in the clips louder and loud speech quieter.
   bool levelSpeech;
@@ -1115,6 +1311,8 @@ class EditPlan {
       marks,
       zooms,
       backdrop,
+      background,
+      presenter,
       levelSpeech,
       fadeInUs,
       fadeOutUs,
@@ -1139,14 +1337,16 @@ class EditPlan {
       marks: (result[3]! as List<Object?>).cast<PlanMark>(),
       zooms: (result[4]! as List<Object?>).cast<PlanZoom>(),
       backdrop: result[5] as PlanBackdrop?,
-      levelSpeech: result[6]! as bool,
-      fadeInUs: result[7]! as int,
-      fadeOutUs: result[8]! as int,
-      width: result[9]! as int,
-      height: result[10]! as int,
-      fill: result[11]! as bool,
-      hasVideo: result[12]! as bool,
-      hasAudio: result[13]! as bool,
+      background: result[6] as PlanBackground?,
+      presenter: result[7] as PlanPresenter?,
+      levelSpeech: result[8]! as bool,
+      fadeInUs: result[9]! as int,
+      fadeOutUs: result[10]! as int,
+      width: result[11]! as int,
+      height: result[12]! as int,
+      fill: result[13]! as bool,
+      hasVideo: result[14]! as bool,
+      hasAudio: result[15]! as bool,
     );
   }
 
@@ -1165,6 +1365,8 @@ class EditPlan {
         _deepEquals(marks, other.marks) &&
         _deepEquals(zooms, other.zooms) &&
         _deepEquals(backdrop, other.backdrop) &&
+        _deepEquals(background, other.background) &&
+        _deepEquals(presenter, other.presenter) &&
         _deepEquals(levelSpeech, other.levelSpeech) &&
         _deepEquals(fadeInUs, other.fadeInUs) &&
         _deepEquals(fadeOutUs, other.fadeOutUs) &&
@@ -1181,7 +1383,7 @@ class EditPlan {
 
   @override
   String toString() {
-    return 'EditPlan(clips: $clips, texts: $texts, narrations: $narrations, marks: $marks, zooms: $zooms, backdrop: $backdrop, levelSpeech: $levelSpeech, fadeInUs: $fadeInUs, fadeOutUs: $fadeOutUs, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
+    return 'EditPlan(clips: $clips, texts: $texts, narrations: $narrations, marks: $marks, zooms: $zooms, backdrop: $backdrop, background: $background, presenter: $presenter, levelSpeech: $levelSpeech, fadeInUs: $fadeInUs, fadeOutUs: $fadeOutUs, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
   }
 }
 
@@ -1589,35 +1791,41 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlanZoom) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is PlanBackdrop) {
+    } else if (value is PlanBackground) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is PlanNarration) {
+    } else if (value is PlanPresenter) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechVoice) {
+    } else if (value is PlanBackdrop) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechResult) {
+    } else if (value is PlanNarration) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is EditPlan) {
+    } else if (value is SpeechVoice) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is ExportRequest) {
+    } else if (value is SpeechResult) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is ExportEvent) {
+    } else if (value is EditPlan) {
       buffer.putUint8(145);
       writeValue(buffer, value.encode());
-    } else if (value is ExportStatus) {
+    } else if (value is ExportRequest) {
       buffer.putUint8(146);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewTextures) {
+    } else if (value is ExportEvent) {
       buffer.putUint8(147);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewState) {
+    } else if (value is ExportStatus) {
       buffer.putUint8(148);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewTextures) {
+      buffer.putUint8(149);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewState) {
+      buffer.putUint8(150);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1650,24 +1858,28 @@ class _PigeonCodec extends StandardMessageCodec {
       case 138:
         return PlanZoom.decode(readValue(buffer)!);
       case 139:
-        return PlanBackdrop.decode(readValue(buffer)!);
+        return PlanBackground.decode(readValue(buffer)!);
       case 140:
-        return PlanNarration.decode(readValue(buffer)!);
+        return PlanPresenter.decode(readValue(buffer)!);
       case 141:
-        return SpeechVoice.decode(readValue(buffer)!);
+        return PlanBackdrop.decode(readValue(buffer)!);
       case 142:
-        return SpeechResult.decode(readValue(buffer)!);
+        return PlanNarration.decode(readValue(buffer)!);
       case 143:
-        return EditPlan.decode(readValue(buffer)!);
+        return SpeechVoice.decode(readValue(buffer)!);
       case 144:
-        return ExportRequest.decode(readValue(buffer)!);
+        return SpeechResult.decode(readValue(buffer)!);
       case 145:
-        return ExportEvent.decode(readValue(buffer)!);
+        return EditPlan.decode(readValue(buffer)!);
       case 146:
-        return ExportStatus.decode(readValue(buffer)!);
+        return ExportRequest.decode(readValue(buffer)!);
       case 147:
-        return PreviewTextures.decode(readValue(buffer)!);
+        return ExportEvent.decode(readValue(buffer)!);
       case 148:
+        return ExportStatus.decode(readValue(buffer)!);
+      case 149:
+        return PreviewTextures.decode(readValue(buffer)!);
+      case 150:
         return PreviewState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);

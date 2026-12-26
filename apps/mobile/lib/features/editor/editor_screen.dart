@@ -21,6 +21,7 @@ import 'panels/narration_panel.dart';
 import 'panels/panel.dart';
 import 'panels/silence_panel.dart';
 import 'panels/text_panels.dart';
+import 'panels/person_panels.dart';
 import 'panels/view_panels.dart';
 import 'timeline_view.dart';
 
@@ -359,6 +360,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         onClose: _close,
       ),
       Tool.backdrop => BackdropPanel(id, onClose: _close),
+      Tool.presenter => PresenterPanel(id, onClose: _close),
+      Tool.background => BackgroundPanel(id, onClose: _close),
       Tool.speed => SpeedPanel(id, onClose: _close),
       Tool.volume => VolumePanel(id, onClose: _close),
       Tool.sound => SoundPanel(id, onClose: _close),
@@ -467,6 +470,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             tool(Tool.speed),
             tool(Tool.crop, enabled: video),
             tool(Tool.zoom, enabled: video),
+            tool(Tool.presenter, enabled: video),
+            tool(Tool.background, enabled: video),
             tool(Tool.backdrop, enabled: video),
             tool(Tool.merge, label: 'Clips'),
             tool(Tool.transitions, enabled: state.doc.clips.length > 1),

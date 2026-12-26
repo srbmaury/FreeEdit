@@ -202,6 +202,59 @@ class PlanZoom {
   double y;
 }
 
+/// Replaces what is behind people: "blur", "color" or "image".
+class PlanBackground {
+  PlanBackground(this.mode, this.blur, this.color, this.uri);
+  String mode;
+
+  /// A fraction of the picture's short side.
+  double blur;
+  int color;
+  String uri;
+}
+
+/// A second video in a part of the picture, which it fills.
+class PlanPresenter {
+  PlanPresenter({
+    required this.uri,
+    required this.sourceDurationUs,
+    required this.startUs,
+    required this.inUs,
+    required this.outUs,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.radius,
+    this.outline,
+    required this.effect,
+    required this.hasAudio,
+    required this.volume,
+  });
+  String uri;
+  int sourceDurationUs;
+
+  /// The project's time, and the part of the recording that is shown from then.
+  int startUs;
+  int inUs;
+  int outUs;
+
+  /// The middle and size, as fractions of the canvas.
+  double x;
+  double y;
+  double w;
+  double h;
+
+  /// A fraction of the short side, up to .5 for a circle or a pill.
+  double radius;
+  int? outline;
+
+  /// "original", "blur" or "remove", for what is behind the person.
+  String effect;
+  bool hasAudio;
+  double volume;
+}
+
 /// Puts the finished picture on a backdrop of [width] by [height].
 class PlanBackdrop {
   PlanBackdrop({
@@ -278,6 +331,8 @@ class EditPlan {
     required this.marks,
     required this.zooms,
     this.backdrop,
+    this.background,
+    this.presenter,
     required this.levelSpeech,
     required this.fadeInUs,
     required this.fadeOutUs,
@@ -293,6 +348,8 @@ class EditPlan {
   List<PlanMark> marks;
   List<PlanZoom> zooms;
   PlanBackdrop? backdrop;
+  PlanBackground? background;
+  PlanPresenter? presenter;
 
   /// Makes quiet speech in the clips louder and loud speech quieter.
   bool levelSpeech;

@@ -8,12 +8,20 @@ struct BuiltPlan {
   let videoComposition: AVMutableVideoComposition?
   let durationUs: Int64
   fileprivate let clips: [PlanFrames.Layer]
+  fileprivate let presenter: PresenterTrack?
 
   /// The same clips with other texts and marks.
   func redrawn(_ plan: EditPlan, size: CGSize) -> AVMutableVideoComposition? {
     guard let videoComposition else { return nil }
-    return PlanBuilder.frames(plan, clips: clips, size: size, frameDuration: videoComposition.frameDuration)
+    return PlanBuilder.frames(plan, clips: clips, presenter: presenter, size: size, frameDuration: videoComposition.frameDuration)
   }
+}
+
+/// The second video's place in the composition.
+struct PresenterTrack {
+  let id: CMPersistentTrackID
+  let naturalSize: CGSize
+  let turn: CGAffineTransform
 }
 
 /// Turns an edit plan into the one composition used by both preview and export.
@@ -91,22 +99,49 @@ enum PlanBuilder {
       lane.volume(n.volume, startUs: n.startUs, endUs: n.startUs + n.durationUs, fadeIn: 0, fadeOut: cut, ends)
     }
 
+    var presenter: PresenterTrack?
+    if let p = plan.presenter {
+      let asset = try await MediaFiles.open(p.uri)
+      let length = p.outUs - p.inUs
+      if video {
+        guard let track = asset.tracks(withMediaType: .video).first else {
+          throw mediaError("decode", "This phone can’t decode the presenter’s video.")
+        }
+        let id = try Lane(composition, .video)
+          .add(track, inUs: p.inUs, outUs: p.outUs, startUs: p.startUs, lengthUs: length)
+        presenter = PresenterTrack(id: id, naturalSize: track.naturalSize, turn: track.preferredTransform)
+      }
+      if p.hasAudio, plan.hasAudio, let track = asset.tracks(withMediaType: .audio).first {
+        let lane = Lane(composition, .audio)
+        spoken.append(lane)
+        try lane.add(track, inUs: p.inUs, outUs: p.outUs, startUs: p.startUs, lengthUs: length)
+        lane.volume(p.volume, startUs: p.startUs, endUs: p.startUs + length, fadeIn: 0, fadeOut: 0, ends)
+      }
+    }
+
     let mix = AVMutableAudioMix()
     mix.inputParameters = (sounds + spoken).compactMap { $0.parameters }
     let rate = min(Double(maxFps), max(1, fps.rounded(.up)))
     return BuiltPlan(
       composition: composition, audioMix: mix,
       videoComposition: video
-        ? frames(plan, clips: layers, size: size, frameDuration: CMTime(value: 1, timescale: CMTimeScale(rate)))
+        ? frames(
+          plan, clips: layers, presenter: presenter, size: size,
+          frameDuration: CMTime(value: 1, timescale: CMTimeScale(rate)))
         : nil,
-      durationUs: start, clips: layers)
+      durationUs: start, clips: layers, presenter: presenter)
   }
 
   fileprivate static func frames(
-    _ plan: EditPlan, clips: [PlanFrames.Layer], size: CGSize, frameDuration: CMTime
+    _ plan: EditPlan, clips: [PlanFrames.Layer], presenter: PresenterTrack?, size: CGSize, frameDuration: CMTime
   ) -> AVMutableVideoComposition {
     let drawing = PlanDrawing(texts: plan.texts, marks: plan.marks, zooms: plan.zooms, size: size)
     let backdrop = plan.backdrop.map { Backdrop($0, scale: size.width / Double(max(1, plan.width))) }
+    let background = plan.background.map(Background.init)
+    var second: PresenterLayer?
+    if let p = plan.presenter, let presenter {
+      second = PresenterLayer(p, track: presenter.id, naturalSize: presenter.naturalSize, turn: presenter.turn)
+    }
     var instructions: [PlanFrames] = []
     for (i, layer) in clips.enumerated() {
       let clip = layer.clip
@@ -117,7 +152,7 @@ enum PlanBuilder {
         instructions.append(
           PlanFrames(
             range: CMTimeRange(startUs: from, endUs: to), main: layer, under: under, fill: plan.fill,
-            drawing: drawing, backdrop: backdrop))
+            drawing: drawing, backdrop: backdrop, background: background, presenter: second))
       }
       if i > 0 { add(layer.startUs, solo, under: clips[i - 1]) }
       add(solo, end, under: nil)

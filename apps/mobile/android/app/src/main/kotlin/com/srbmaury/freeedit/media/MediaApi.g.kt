@@ -782,6 +782,157 @@ data class PlanZoom (
 }
 
 /**
+ * Replaces what is behind people: "blur", "color" or "image".
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlanBackground (
+  val mode: String,
+  /** A fraction of the picture's short side. */
+  val blur: Double,
+  val color: Long,
+  val uri: String
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlanBackground {
+      val mode = pigeonVar_list[0] as String
+      val blur = pigeonVar_list[1] as Double
+      val color = pigeonVar_list[2] as Long
+      val uri = pigeonVar_list[3] as String
+      return PlanBackground(mode, blur, color, uri)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      mode,
+      blur,
+      color,
+      uri,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlanBackground
+    return MediaApiPigeonUtils.deepEquals(this.mode, other.mode) && MediaApiPigeonUtils.deepEquals(this.blur, other.blur) && MediaApiPigeonUtils.deepEquals(this.color, other.color) && MediaApiPigeonUtils.deepEquals(this.uri, other.uri)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.mode)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.blur)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.color)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.uri)
+    return result
+  }
+  override fun toString(): String {
+    return "PlanBackground(mode=$mode, blur=$blur, color=$color, uri=$uri)"
+  }
+}
+
+/**
+ * A second video in a part of the picture, which it fills.
+ *
+ * Generated class from Pigeon that represents data sent in messages.
+ */
+data class PlanPresenter (
+  val uri: String,
+  val sourceDurationUs: Long,
+  /** The project's time, and the part of the recording that is shown from then. */
+  val startUs: Long,
+  val inUs: Long,
+  val outUs: Long,
+  /** The middle and size, as fractions of the canvas. */
+  val x: Double,
+  val y: Double,
+  val w: Double,
+  val h: Double,
+  /** A fraction of the short side, up to .5 for a circle or a pill. */
+  val radius: Double,
+  val outline: Long? = null,
+  /** "original", "blur" or "remove", for what is behind the person. */
+  val effect: String,
+  val hasAudio: Boolean,
+  val volume: Double
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlanPresenter {
+      val uri = pigeonVar_list[0] as String
+      val sourceDurationUs = pigeonVar_list[1] as Long
+      val startUs = pigeonVar_list[2] as Long
+      val inUs = pigeonVar_list[3] as Long
+      val outUs = pigeonVar_list[4] as Long
+      val x = pigeonVar_list[5] as Double
+      val y = pigeonVar_list[6] as Double
+      val w = pigeonVar_list[7] as Double
+      val h = pigeonVar_list[8] as Double
+      val radius = pigeonVar_list[9] as Double
+      val outline = pigeonVar_list[10] as Long?
+      val effect = pigeonVar_list[11] as String
+      val hasAudio = pigeonVar_list[12] as Boolean
+      val volume = pigeonVar_list[13] as Double
+      return PlanPresenter(uri, sourceDurationUs, startUs, inUs, outUs, x, y, w, h, radius, outline, effect, hasAudio, volume)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      uri,
+      sourceDurationUs,
+      startUs,
+      inUs,
+      outUs,
+      x,
+      y,
+      w,
+      h,
+      radius,
+      outline,
+      effect,
+      hasAudio,
+      volume,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlanPresenter
+    return MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.sourceDurationUs, other.sourceDurationUs) && MediaApiPigeonUtils.deepEquals(this.startUs, other.startUs) && MediaApiPigeonUtils.deepEquals(this.inUs, other.inUs) && MediaApiPigeonUtils.deepEquals(this.outUs, other.outUs) && MediaApiPigeonUtils.deepEquals(this.x, other.x) && MediaApiPigeonUtils.deepEquals(this.y, other.y) && MediaApiPigeonUtils.deepEquals(this.w, other.w) && MediaApiPigeonUtils.deepEquals(this.h, other.h) && MediaApiPigeonUtils.deepEquals(this.radius, other.radius) && MediaApiPigeonUtils.deepEquals(this.outline, other.outline) && MediaApiPigeonUtils.deepEquals(this.effect, other.effect) && MediaApiPigeonUtils.deepEquals(this.hasAudio, other.hasAudio) && MediaApiPigeonUtils.deepEquals(this.volume, other.volume)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.uri)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.sourceDurationUs)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.startUs)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.inUs)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.outUs)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.x)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.y)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.w)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.h)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.radius)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.outline)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.effect)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.hasAudio)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.volume)
+    return result
+  }
+  override fun toString(): String {
+    return "PlanPresenter(uri=$uri, sourceDurationUs=$sourceDurationUs, startUs=$startUs, inUs=$inUs, outUs=$outUs, x=$x, y=$y, w=$w, h=$h, radius=$radius, outline=$outline, effect=$effect, hasAudio=$hasAudio, volume=$volume)"
+  }
+}
+
+/**
  * Puts the finished picture on a backdrop of [width] by [height].
  *
  * Generated class from Pigeon that represents data sent in messages.
@@ -1007,6 +1158,8 @@ data class EditPlan (
   val marks: List<PlanMark>,
   val zooms: List<PlanZoom>,
   val backdrop: PlanBackdrop? = null,
+  val background: PlanBackground? = null,
+  val presenter: PlanPresenter? = null,
   /** Makes quiet speech in the clips louder and loud speech quieter. */
   val levelSpeech: Boolean,
   /** How long all sound takes to appear and disappear. */
@@ -1027,15 +1180,17 @@ data class EditPlan (
       val marks = pigeonVar_list[3] as List<PlanMark>
       val zooms = pigeonVar_list[4] as List<PlanZoom>
       val backdrop = pigeonVar_list[5] as PlanBackdrop?
-      val levelSpeech = pigeonVar_list[6] as Boolean
-      val fadeInUs = pigeonVar_list[7] as Long
-      val fadeOutUs = pigeonVar_list[8] as Long
-      val width = pigeonVar_list[9] as Long
-      val height = pigeonVar_list[10] as Long
-      val fill = pigeonVar_list[11] as Boolean
-      val hasVideo = pigeonVar_list[12] as Boolean
-      val hasAudio = pigeonVar_list[13] as Boolean
-      return EditPlan(clips, texts, narrations, marks, zooms, backdrop, levelSpeech, fadeInUs, fadeOutUs, width, height, fill, hasVideo, hasAudio)
+      val background = pigeonVar_list[6] as PlanBackground?
+      val presenter = pigeonVar_list[7] as PlanPresenter?
+      val levelSpeech = pigeonVar_list[8] as Boolean
+      val fadeInUs = pigeonVar_list[9] as Long
+      val fadeOutUs = pigeonVar_list[10] as Long
+      val width = pigeonVar_list[11] as Long
+      val height = pigeonVar_list[12] as Long
+      val fill = pigeonVar_list[13] as Boolean
+      val hasVideo = pigeonVar_list[14] as Boolean
+      val hasAudio = pigeonVar_list[15] as Boolean
+      return EditPlan(clips, texts, narrations, marks, zooms, backdrop, background, presenter, levelSpeech, fadeInUs, fadeOutUs, width, height, fill, hasVideo, hasAudio)
     }
   }
   fun toList(): List<Any?> {
@@ -1046,6 +1201,8 @@ data class EditPlan (
       marks,
       zooms,
       backdrop,
+      background,
+      presenter,
       levelSpeech,
       fadeInUs,
       fadeOutUs,
@@ -1064,7 +1221,7 @@ data class EditPlan (
       return true
     }
     val other = other as EditPlan
-    return MediaApiPigeonUtils.deepEquals(this.clips, other.clips) && MediaApiPigeonUtils.deepEquals(this.texts, other.texts) && MediaApiPigeonUtils.deepEquals(this.narrations, other.narrations) && MediaApiPigeonUtils.deepEquals(this.marks, other.marks) && MediaApiPigeonUtils.deepEquals(this.zooms, other.zooms) && MediaApiPigeonUtils.deepEquals(this.backdrop, other.backdrop) && MediaApiPigeonUtils.deepEquals(this.levelSpeech, other.levelSpeech) && MediaApiPigeonUtils.deepEquals(this.fadeInUs, other.fadeInUs) && MediaApiPigeonUtils.deepEquals(this.fadeOutUs, other.fadeOutUs) && MediaApiPigeonUtils.deepEquals(this.width, other.width) && MediaApiPigeonUtils.deepEquals(this.height, other.height) && MediaApiPigeonUtils.deepEquals(this.fill, other.fill) && MediaApiPigeonUtils.deepEquals(this.hasVideo, other.hasVideo) && MediaApiPigeonUtils.deepEquals(this.hasAudio, other.hasAudio)
+    return MediaApiPigeonUtils.deepEquals(this.clips, other.clips) && MediaApiPigeonUtils.deepEquals(this.texts, other.texts) && MediaApiPigeonUtils.deepEquals(this.narrations, other.narrations) && MediaApiPigeonUtils.deepEquals(this.marks, other.marks) && MediaApiPigeonUtils.deepEquals(this.zooms, other.zooms) && MediaApiPigeonUtils.deepEquals(this.backdrop, other.backdrop) && MediaApiPigeonUtils.deepEquals(this.background, other.background) && MediaApiPigeonUtils.deepEquals(this.presenter, other.presenter) && MediaApiPigeonUtils.deepEquals(this.levelSpeech, other.levelSpeech) && MediaApiPigeonUtils.deepEquals(this.fadeInUs, other.fadeInUs) && MediaApiPigeonUtils.deepEquals(this.fadeOutUs, other.fadeOutUs) && MediaApiPigeonUtils.deepEquals(this.width, other.width) && MediaApiPigeonUtils.deepEquals(this.height, other.height) && MediaApiPigeonUtils.deepEquals(this.fill, other.fill) && MediaApiPigeonUtils.deepEquals(this.hasVideo, other.hasVideo) && MediaApiPigeonUtils.deepEquals(this.hasAudio, other.hasAudio)
   }
 
   override fun hashCode(): Int {
@@ -1075,6 +1232,8 @@ data class EditPlan (
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.marks)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.zooms)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.backdrop)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.background)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.presenter)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.levelSpeech)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.fadeInUs)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.fadeOutUs)
@@ -1086,7 +1245,7 @@ data class EditPlan (
     return result
   }
   override fun toString(): String {
-    return "EditPlan(clips=$clips, texts=$texts, narrations=$narrations, marks=$marks, zooms=$zooms, backdrop=$backdrop, levelSpeech=$levelSpeech, fadeInUs=$fadeInUs, fadeOutUs=$fadeOutUs, width=$width, height=$height, fill=$fill, hasVideo=$hasVideo, hasAudio=$hasAudio)"
+    return "EditPlan(clips=$clips, texts=$texts, narrations=$narrations, marks=$marks, zooms=$zooms, backdrop=$backdrop, background=$background, presenter=$presenter, levelSpeech=$levelSpeech, fadeInUs=$fadeInUs, fadeOutUs=$fadeOutUs, width=$width, height=$height, fill=$fill, hasVideo=$hasVideo, hasAudio=$hasAudio)"
   }
 }
 
@@ -1433,50 +1592,60 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanBackdrop.fromList(it)
+          PlanBackground.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanNarration.fromList(it)
+          PlanPresenter.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SpeechVoice.fromList(it)
+          PlanBackdrop.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SpeechResult.fromList(it)
+          PlanNarration.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          EditPlan.fromList(it)
+          SpeechVoice.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportRequest.fromList(it)
+          SpeechResult.fromList(it)
         }
       }
       145.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportEvent.fromList(it)
+          EditPlan.fromList(it)
         }
       }
       146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportStatus.fromList(it)
+          ExportRequest.fromList(it)
         }
       }
       147.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewTextures.fromList(it)
+          ExportEvent.fromList(it)
         }
       }
       148.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          ExportStatus.fromList(it)
+        }
+      }
+      149.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewTextures.fromList(it)
+        }
+      }
+      150.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PreviewState.fromList(it)
         }
@@ -1526,44 +1695,52 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is PlanBackdrop -> {
+      is PlanBackground -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is PlanNarration -> {
+      is PlanPresenter -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is SpeechVoice -> {
+      is PlanBackdrop -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is SpeechResult -> {
+      is PlanNarration -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is EditPlan -> {
+      is SpeechVoice -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is ExportRequest -> {
+      is SpeechResult -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is ExportEvent -> {
+      is EditPlan -> {
         stream.write(145)
         writeValue(stream, value.toList())
       }
-      is ExportStatus -> {
+      is ExportRequest -> {
         stream.write(146)
         writeValue(stream, value.toList())
       }
-      is PreviewTextures -> {
+      is ExportEvent -> {
         stream.write(147)
         writeValue(stream, value.toList())
       }
-      is PreviewState -> {
+      is ExportStatus -> {
         stream.write(148)
+        writeValue(stream, value.toList())
+      }
+      is PreviewTextures -> {
+        stream.write(149)
+        writeValue(stream, value.toList())
+      }
+      is PreviewState -> {
+        stream.write(150)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)

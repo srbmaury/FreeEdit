@@ -824,6 +824,40 @@ void main() {
     expect(() => decodeProject('{}', const []), throwsFormatException);
   });
 
+  testWidgets('a presenter is picked, placed and applied', (tester) async {
+    await openTool(tester, 'presenter');
+    await tester.tap(find.text('Choose a video'));
+    await tester.pumpAndSettle();
+    final first = host.plan!.presenter!;
+    expect(first.x + first.w / 2, closeTo(.97, .001));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Circle'));
+    await tester.pumpAndSettle();
+    final round = host.plan!.presenter!;
+    expect(round.w * host.plan!.width, closeTo(round.h * host.plan!.height, 1));
+    expect(round.radius, .5);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).presenter!.effect, PresenterEffect.remove);
+    await finish(tester);
+  });
+
+  testWidgets('the background is blurred or gets a color', (tester) async {
+    await openTool(tester, 'background');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Blur'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.background!.mode, 'blur');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Color'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'White'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).background!.color, 0xFFFFFFFF);
+    await finish(tester);
+  });
+
   testWidgets('a zoom is added, moved and applied', (tester) async {
     await openTool(tester, 'zoom');
     // The preview shows the whole picture while choosing the area.

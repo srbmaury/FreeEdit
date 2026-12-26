@@ -623,6 +623,172 @@ class Zoom {
   }
 }
 
+enum PresenterShape { box, rounded, circle }
+
+/// What to do with the surroundings of the person in the second video.
+enum PresenterEffect { original, blur, remove }
+
+/// A small second video on top of the picture. Places and sizes are fractions of
+/// the canvas, counted from its middle like those of marks.
+class Presenter {
+  const Presenter({
+    required this.sourceId,
+    required this.startUs,
+    required this.inUs,
+    required this.outUs,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    this.shape = PresenterShape.rounded,
+    this.outline,
+    this.effect = PresenterEffect.original,
+    this.volume = 1,
+    this.muteMain = false,
+  });
+
+  static const minSize = .08, maxVolume = 2.0;
+
+  final String sourceId;
+
+  /// When it appears, in the project's time.
+  final int startUs;
+
+  /// The part of the second recording that is shown.
+  final int inUs, outUs;
+  final double x, y, w, h;
+  final PresenterShape shape;
+  final int? outline;
+  final PresenterEffect effect;
+  final double volume;
+  final bool muteMain;
+
+  Presenter copyWith({
+    int? startUs,
+    int? inUs,
+    int? outUs,
+    double? x,
+    double? y,
+    double? w,
+    double? h,
+    PresenterShape? shape,
+    int? Function()? outline,
+    PresenterEffect? effect,
+    double? volume,
+    bool? muteMain,
+  }) {
+    final nw = (w ?? this.w).clamp(minSize, 1.0).toDouble();
+    final nh = (h ?? this.h).clamp(minSize, 1.0).toDouble();
+    return Presenter(
+      sourceId: sourceId,
+      startUs: startUs ?? this.startUs,
+      inUs: inUs ?? this.inUs,
+      outUs: outUs ?? this.outUs,
+      x: (x ?? this.x).clamp(nw / 2, 1 - nw / 2).toDouble(),
+      y: (y ?? this.y).clamp(nh / 2, 1 - nh / 2).toDouble(),
+      w: nw,
+      h: nh,
+      shape: shape ?? this.shape,
+      outline: outline == null ? this.outline : outline(),
+      effect: effect ?? this.effect,
+      volume: volume ?? this.volume,
+      muteMain: muteMain ?? this.muteMain,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'sourceId': sourceId,
+    'startUs': startUs,
+    'inUs': inUs,
+    'outUs': outUs,
+    'x': x,
+    'y': y,
+    'w': w,
+    'h': h,
+    'shape': shape.name,
+    if (outline != null) 'outline': outline,
+    'effect': effect.name,
+    'volume': volume,
+    'muteMain': muteMain,
+  };
+
+  factory Presenter.fromJson(Map<String, Object?> j) {
+    final inUs = _int(j['inUs'], 'presenter start', min: 0);
+    return Presenter(
+      sourceId: _str(j['sourceId'], 'presenter source'),
+      startUs: _int(j['startUs'], 'presenter time', min: 0),
+      inUs: inUs,
+      outUs: _int(j['outUs'], 'presenter end', min: inUs + 1),
+      x: _num(j['x'], 'presenter place', 0, 1),
+      y: _num(j['y'], 'presenter place', 0, 1),
+      w: _num(j['w'], 'presenter size', minSize, 1),
+      h: _num(j['h'], 'presenter size', minSize, 1),
+      shape: _enum(PresenterShape.values, j['shape']),
+      outline: j['outline'] == null
+          ? null
+          : _int(j['outline'], 'presenter outline'),
+      effect: _enum(PresenterEffect.values, j['effect']),
+      volume: _num(j['volume'], 'presenter volume', 0, maxVolume),
+      muteMain: j['muteMain'] == true,
+    );
+  }
+}
+
+enum BackgroundMode { blur, color, image }
+
+/// Replaces what is behind the people in the picture.
+class Background {
+  const Background({
+    this.mode = BackgroundMode.blur,
+    this.blur = .015,
+    this.color = 0xFFE5E7EB,
+    this.uri = '',
+  });
+
+  static const minBlur = .004, maxBlur = .037;
+
+  final BackgroundMode mode;
+
+  /// A fraction of the picture's short side.
+  final double blur;
+  final int color;
+
+  /// The app's own copy of a picture, for [BackgroundMode.image].
+  final String uri;
+
+  Background copyWith({
+    BackgroundMode? mode,
+    double? blur,
+    int? color,
+    String? uri,
+  }) => Background(
+    mode: mode ?? this.mode,
+    blur: blur ?? this.blur,
+    color: color ?? this.color,
+    uri: uri ?? this.uri,
+  );
+
+  Map<String, Object?> toJson() => {
+    'mode': mode.name,
+    'blur': blur,
+    'color': color,
+    'uri': uri,
+  };
+
+  factory Background.fromJson(Map<String, Object?> j) {
+    final mode = _enum(BackgroundMode.values, j['mode']);
+    final uri = (j['uri'] ?? '') as String;
+    return Background(
+      mode: mode == BackgroundMode.image && uri.isEmpty
+          ? BackgroundMode.color
+          : mode,
+      blur: _num(j['blur'], 'background blur', minBlur, maxBlur),
+      color: _int(j['color'], 'background color'),
+      uri: uri,
+    );
+  }
+}
+
 /// A backdrop around the finished picture. Sizes are fractions of the short
 /// side, like on the web.
 class Backdrop {
@@ -750,6 +916,8 @@ class EditDoc {
     this.fadeInUs = 0,
     this.fadeOutUs = 0,
     this.backdrop,
+    this.presenter,
+    this.background,
     this.ratio = CanvasRatio.original,
     this.fit = FitMode.fit,
   });
@@ -767,6 +935,8 @@ class EditDoc {
   /// How long the sound takes to appear and disappear.
   final int fadeInUs, fadeOutUs;
   final Backdrop? backdrop;
+  final Presenter? presenter;
+  final Background? background;
   final CanvasRatio ratio;
   final FitMode fit;
 
@@ -810,9 +980,35 @@ class EditDoc {
     return '${source.hasVideo ? 'Video' : 'Audio'} $number';
   }
 
+  MediaSource? get presenterSource => presenter == null
+      ? null
+      : sources.where((s) => s.id == presenter!.sourceId).firstOrNull;
+
+  /// Whether the second video is on screen at some point.
+  bool get presenterShown =>
+      hasVideo &&
+      (presenterSource?.hasVideo ?? false) &&
+      presenter!.startUs < durationUs;
+
+  bool get presenterHeard =>
+      presenterShown && presenterSource!.hasAudio && presenter!.volume > 0;
+
+  /// Without recordings that nothing uses any more.
+  EditDoc get tidy {
+    final used = {for (final c in clips) c.sourceId, ?presenter?.sourceId};
+    return copyWith(
+      sources: [
+        for (final s in sources)
+          if (used.contains(s.id)) s,
+      ],
+    );
+  }
+
   bool get hasVideo => clips.any((c) => source(c).hasVideo);
   bool get hasAudio =>
-      clips.any((c) => source(c).hasAudio && c.volume > 0) ||
+      (presenter?.muteMain != true &&
+          clips.any((c) => source(c).hasAudio && c.volume > 0)) ||
+      presenterHeard ||
       narrations.any((n) => n.volume > 0);
 
   /// Largest canvas supported by the sources without upscaling.
@@ -872,6 +1068,7 @@ class EditDoc {
     for (final m in marks)
       if (m.kind == MarkKind.image) m.uri,
     if (backdrop case Backdrop(:final uri) when uri.isNotEmpty) uri,
+    if (background case Background(:final uri) when uri.isNotEmpty) uri,
   };
 
   /// The same edit with its files somewhere else.
@@ -883,6 +1080,10 @@ class EditDoc {
         m.kind == MarkKind.image ? m.copyWith(uri: to(m.uri)) : m,
     ],
     backdrop: () => switch (backdrop) {
+      final b? when b.uri.isNotEmpty => b.copyWith(uri: to(b.uri)),
+      final b => b,
+    },
+    background: () => switch (background) {
       final b? when b.uri.isNotEmpty => b.copyWith(uri: to(b.uri)),
       final b => b,
     },
@@ -904,6 +1105,8 @@ class EditDoc {
     int? fadeInUs,
     int? fadeOutUs,
     Backdrop? Function()? backdrop,
+    Presenter? Function()? presenter,
+    Background? Function()? background,
     CanvasRatio? ratio,
     FitMode? fit,
   }) => EditDoc(
@@ -917,6 +1120,8 @@ class EditDoc {
     fadeInUs: fadeInUs ?? this.fadeInUs,
     fadeOutUs: fadeOutUs ?? this.fadeOutUs,
     backdrop: backdrop == null ? this.backdrop : backdrop(),
+    presenter: presenter == null ? this.presenter : presenter(),
+    background: background == null ? this.background : background(),
     ratio: ratio ?? this.ratio,
     fit: fit ?? this.fit,
   );
@@ -933,6 +1138,8 @@ class EditDoc {
     'fadeInUs': fadeInUs,
     'fadeOutUs': fadeOutUs,
     if (backdrop != null) 'backdrop': backdrop!.toJson(),
+    if (presenter != null) 'presenter': presenter!.toJson(),
+    if (background != null) 'background': background!.toJson(),
     'ratio': ratio.name,
     'fit': fit.name,
   };
@@ -960,6 +1167,14 @@ class EditDoc {
         j['fadeOutUs'] ?? 0,
         'fade out',
       ).clamp(0, kMaxSoundFadeUs),
+      presenter: j['presenter'] == null
+          ? null
+          : Presenter.fromJson((j['presenter'] as Map).cast<String, Object?>()),
+      background: j['background'] == null
+          ? null
+          : Background.fromJson(
+              (j['background'] as Map).cast<String, Object?>(),
+            ),
       backdrop: j['backdrop'] == null
           ? null
           : Backdrop.fromJson((j['backdrop'] as Map).cast<String, Object?>()),

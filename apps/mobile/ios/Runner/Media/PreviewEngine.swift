@@ -88,7 +88,14 @@ final class PreviewEngine: NSObject {
   private func sameClips(_ a: EditPlan, _ b: EditPlan) -> Bool {
     a.clips == b.clips && a.narrations == b.narrations && a.width == b.width && a.height == b.height
       && a.fill == b.fill && a.hasVideo == b.hasVideo && a.hasAudio == b.hasAudio
+      && samePresenter(a.presenter, b.presenter)
       && a.levelSpeech == b.levelSpeech && a.fadeInUs == b.fadeInUs && a.fadeOutUs == b.fadeOutUs
+  }
+
+  /// Whether only its place or look changed.
+  private func samePresenter(_ a: PlanPresenter?, _ b: PlanPresenter?) -> Bool {
+    a?.uri == b?.uri && a?.startUs == b?.startUs && a?.inUs == b?.inUs && a?.outUs == b?.outUs
+      && a?.hasAudio == b?.hasAudio && a?.volume == b?.volume
   }
 
   /// The texture never needs more pixels than a phone screen shows.

@@ -29,7 +29,9 @@
 		FE0000000000000000000015 /* MediaHostImpl.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE0000000000000000000014 /* MediaHostImpl.swift */; };
 		FE0000000000000000000017 /* MediaKernels.mm in Sources */ = {isa = PBXBuildFile; fileRef = FE0000000000000000000016 /* MediaKernels.mm */; settings = {COMPILER_FLAGS = "-O3 -std=c++17"; }; };
 		FE0000000000000000000029 /* denoiser.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FE0000000000000000000028 /* denoiser.cpp */; settings = {COMPILER_FLAGS = "-O3 -std=c++17"; }; };
+		FE00000000000000000000A4 /* person.cpp in Sources */ = {isa = PBXBuildFile; fileRef = FE00000000000000000000A3 /* person.cpp */; settings = {COMPILER_FLAGS = "-O3 -std=c++17"; }; };
 		FE000000000000000000002B /* deepfilternet3.bin in Resources */ = {isa = PBXBuildFile; fileRef = FE000000000000000000002A /* deepfilternet3.bin */; };
+		FE00000000000000000000A6 /* person.bin in Resources */ = {isa = PBXBuildFile; fileRef = FE00000000000000000000A5 /* person.bin */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -87,7 +89,9 @@
 		FE0000000000000000000016 /* MediaKernels.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = MediaKernels.mm; sourceTree = "<group>"; };
 		FE0000000000000000000018 /* MediaKernels.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = MediaKernels.h; sourceTree = "<group>"; };
 		FE0000000000000000000028 /* denoiser.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = denoiser.cpp; path = ../android/app/src/main/cpp/denoiser.cpp; sourceTree = SOURCE_ROOT; };
+		FE00000000000000000000A3 /* person.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; name = person.cpp; path = ../android/app/src/main/cpp/person.cpp; sourceTree = SOURCE_ROOT; };
 		FE000000000000000000002A /* deepfilternet3.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; name = deepfilternet3.bin; path = ../android/app/src/main/assets/deepfilternet3.bin; sourceTree = SOURCE_ROOT; };
+		FE00000000000000000000A5 /* person.bin */ = {isa = PBXFileReference; lastKnownFileType = archive.macbinary; name = person.bin; path = ../android/app/src/main/assets/person.bin; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -158,7 +162,9 @@
 				FE0000000000000000000016 /* MediaKernels.mm */,
 				FE0000000000000000000018 /* MediaKernels.h */,
 				FE0000000000000000000028 /* denoiser.cpp */,
+				FE00000000000000000000A3 /* person.cpp */,
 				FE000000000000000000002A /* deepfilternet3.bin */,
+				FE00000000000000000000A5 /* person.bin */,
 			);
 			path = Media;
 			sourceTree = "<group>";
@@ -282,6 +288,7 @@
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
 				FE000000000000000000002B /* deepfilternet3.bin in Resources */,
+				FE00000000000000000000A6 /* person.bin in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -348,6 +355,7 @@
 				FE0000000000000000000015 /* MediaHostImpl.swift in Sources */,
 				FE0000000000000000000017 /* MediaKernels.mm in Sources */,
 				FE0000000000000000000029 /* denoiser.cpp in Sources */,
+				FE00000000000000000000A4 /* person.cpp in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 			);

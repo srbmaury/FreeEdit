@@ -14,6 +14,18 @@ enum Tool {
     Icons.filter_frames_outlined,
     'Video',
   ),
+  presenter(
+    'Presenter',
+    'Add yourself in a second video',
+    Icons.picture_in_picture_alt,
+    'Video',
+  ),
+  background(
+    'Background',
+    'Blur or replace what is behind you',
+    Icons.portrait,
+    'Video',
+  ),
   speed('Speed', '0.25× to 4×', Icons.speed, 'Video'),
   text('Text', 'Add titles', Icons.title, 'Video'),
   subtitles(

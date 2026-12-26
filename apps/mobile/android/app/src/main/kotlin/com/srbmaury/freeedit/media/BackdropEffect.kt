@@ -17,7 +17,6 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BaseGlShaderProgram
 import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
-import kotlin.math.max
 import kotlin.math.min
 
 /** Puts the finished picture, with rounded corners and a shadow, on a color or a picture. */
@@ -65,15 +64,7 @@ private class BackdropProgram(
         val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(plan.color.toInt())
-        if (plan.uri.isNotEmpty()) {
-            val picture = Pictures.get(context, plan.uri)
-            val k = max(size.width.toFloat() / picture.width, size.height.toFloat() / picture.height)
-            val pw = picture.width * k / 2
-            val ph = picture.height * k / 2
-            val x = size.width / 2f
-            val y = size.height / 2f
-            canvas.drawBitmap(picture, null, RectF(x - pw, y - ph, x + pw, y + ph), Paint(Paint.FILTER_BITMAP_FLAG))
-        }
+        if (plan.uri.isNotEmpty()) canvas.cover(Pictures.get(context, plan.uri))
         val blur = (plan.shadow * min(size.width, size.height)).toFloat()
         if (blur >= 1) {
             val left = (size.width - w) / 2

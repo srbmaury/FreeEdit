@@ -79,7 +79,7 @@ object PlanBuilder {
                     .build()
             )
         }
-        val spoken = if (C.TRACK_TYPE_AUDIO in tracks) narrations(plan) else emptyList()
+        val spoken = if (C.TRACK_TYPE_AUDIO in tracks) narrations(plan) + listOfNotNull(presenterSound(plan)) else emptyList()
         val overlays = if (video) overlays(context, plan, plan.marks.filter { it.kind in MaskEffect.KINDS }) else emptyList()
         return Composition.Builder(sequences + spoken)
             .setEffects(Effects(emptyList(), overlays))
@@ -142,7 +142,7 @@ object PlanBuilder {
     }
 
     /**
-     * Hidden areas first, so shapes and text stay readable on top of them. Zooming
+     * What the picture is made of, then hidden areas, so shapes and text stay readable on top of them. Zooming
      * comes after both, so what is hidden stays hidden and shapes stay in place.
      * [hidden] has the times of the frames; the rest has the project's.
      */
@@ -153,6 +153,8 @@ object PlanBuilder {
         toProject: (Long) -> Long = { it },
     ): List<Effect> = buildList {
         val shapes = plan.marks.filter { it.kind !in MaskEffect.KINDS }
+        plan.background?.let { add(BackgroundEffect(it)) }
+        plan.presenter?.let { add(PresenterEffect(it, toProject)) }
         if (hidden.isNotEmpty()) add(MaskEffect(hidden))
         if (plan.zooms.isEmpty()) {
             addAll(drawings(context, plan.texts, shapes, toProject))
@@ -196,6 +198,33 @@ object PlanBuilder {
             )
         }
         return lanes.map { it.build(total) }
+    }
+
+    private fun presenterSound(plan: EditPlan): EditedMediaItemSequence? {
+        val p = plan.presenter ?: return null
+        if (!p.hasAudio) return null
+        val media = MediaItem.Builder()
+            .setUri(Uri.parse(p.uri))
+            .setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder().setStartPositionUs(p.inUs).setEndPositionUs(p.outUs).build()
+            )
+            .build()
+        val length = p.outUs - p.inUs
+        val sound = buildList<AudioProcessor> {
+            if (p.volume != 1.0) add(gain(p.volume.toFloat()))
+            ends(plan, p.startUs, length)?.let(::add)
+        }
+        return Track(C.TRACK_TYPE_AUDIO).apply {
+            add(
+                EditedMediaItem.Builder(media)
+                    .setDurationUs(p.sourceDurationUs)
+                    .setRemoveVideo(true)
+                    .setEffects(Effects(sound, emptyList()))
+                    .build(),
+                p.startUs,
+                p.startUs + length,
+            )
+        }.build(plan.clips.sumOf { it.lengthUs - it.fadeUs })
     }
 
     /** The end of every clip that fades into the next one, one after another. */

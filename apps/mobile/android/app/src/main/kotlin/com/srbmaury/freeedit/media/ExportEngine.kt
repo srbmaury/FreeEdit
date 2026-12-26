@@ -3,6 +3,7 @@ package com.srbmaury.freeedit.media
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.util.Log
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
@@ -105,6 +106,7 @@ class ExportEngine(
                     override fun onCompleted(composition: Composition, result: ExportResult) = save(current)
 
                     override fun onError(composition: Composition, result: ExportResult, e: ExportException) {
+                        Log.w("FreeEdit", "Export failed", e)
                         if (job !== current || current.cancelled) return
                         finish(current)
                         val (code, message) = describe(e)

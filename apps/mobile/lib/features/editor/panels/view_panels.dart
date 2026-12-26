@@ -13,7 +13,7 @@ import 'marks_panel.dart';
 import 'panel.dart';
 
 /// Shares the outline on the preview, which panels move and resize.
-mixin _Outlined<T extends ConsumerStatefulWidget> on ConsumerState<T> {
+mixin Outlined<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   String get projectId;
   late final MarkEdit _edit = ref.read(markEditProvider(projectId));
   late final EditorController editor = ref.read(
@@ -69,7 +69,7 @@ class CropPanel extends ConsumerStatefulWidget {
   ConsumerState<CropPanel> createState() => _CropPanelState();
 }
 
-class _CropPanelState extends ConsumerState<CropPanel> with _Outlined {
+class _CropPanelState extends ConsumerState<CropPanel> with Outlined {
   @override
   String get projectId => widget.projectId;
 
@@ -96,6 +96,8 @@ class _CropPanelState extends ConsumerState<CropPanel> with _Outlined {
     fit: FitMode.fit,
     texts: const [],
     marks: const [],
+    presenter: () => null,
+    background: () => null,
   );
 
   void _show() {
@@ -285,7 +287,7 @@ class ZoomPanel extends ConsumerStatefulWidget {
   ConsumerState<ZoomPanel> createState() => _ZoomPanelState();
 }
 
-class _ZoomPanelState extends ConsumerState<ZoomPanel> with _Outlined {
+class _ZoomPanelState extends ConsumerState<ZoomPanel> with Outlined {
   @override
   String get projectId => widget.projectId;
 
@@ -507,7 +509,7 @@ class _ZoomPanelState extends ConsumerState<ZoomPanel> with _Outlined {
   }
 }
 
-const _backdropColors = {
+const backdropColors = {
   0xFF243047: 'Navy',
   0xFFFFFFFF: 'White',
   0xFF171717: 'Black',
@@ -580,7 +582,7 @@ class BackdropPanel extends ConsumerWidget {
           if (backdrop.uri.isEmpty)
             ChoiceRow(
               label: 'Color',
-              options: _backdropColors,
+              options: backdropColors,
               value: backdrop.color,
               onChanged: (v) => set(backdrop.copyWith(color: v)),
             ),

@@ -54,7 +54,7 @@ Future<void> saveProjectFile(
   WidgetRef ref,
   ProjectSummary project,
 ) async {
-  final doc = project.doc;
+  final doc = project.doc?.tidy;
   if (doc == null) {
     return showMessage(context, 'This project can’t be read.');
   }

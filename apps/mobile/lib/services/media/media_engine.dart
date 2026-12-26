@@ -101,7 +101,7 @@ class MediaEngine implements MediaEvents {
             speed: c.speed,
             fadeUs: c.fadeUs,
             hasAudio: doc.source(c).hasAudio,
-            volume: c.volume,
+            volume: doc.presenter?.muteMain == true ? 0 : c.volume,
             noiseKept: c.noise.kept,
             look: c.look.name,
             lookIntensity: c.lookIntensity,
@@ -145,6 +145,38 @@ class MediaEngine implements MediaEvents {
             endUs: m.endUs,
           ),
       ],
+      background: switch (doc.background) {
+        final b? when doc.hasVideo => PlanBackground(
+          mode: b.mode.name,
+          blur: b.blur,
+          color: b.color,
+          uri: b.uri,
+        ),
+        _ => null,
+      },
+      presenter: switch (doc.presenter) {
+        final p? when doc.presenterShown => PlanPresenter(
+          uri: doc.presenterSource!.uri,
+          sourceDurationUs: doc.presenterSource!.durationUs,
+          startUs: p.startUs,
+          inUs: p.inUs,
+          outUs: math.min(p.outUs, p.inUs + doc.durationUs - p.startUs),
+          x: p.x,
+          y: p.y,
+          w: p.w,
+          h: p.h,
+          radius: switch (p.shape) {
+            PresenterShape.box => 0,
+            PresenterShape.rounded => .12,
+            PresenterShape.circle => .5,
+          },
+          outline: p.outline,
+          effect: p.effect.name,
+          hasAudio: doc.presenterHeard,
+          volume: p.volume,
+        ),
+        _ => null,
+      },
       backdrop: switch (doc.backdrop) {
         final b? when doc.hasVideo => PlanBackdrop(
           width: output.width,

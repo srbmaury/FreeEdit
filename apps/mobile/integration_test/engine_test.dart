@@ -817,6 +817,201 @@ void main() {
     }
   });
 
+  testWidgets('puts a second video on top, with its sound', (_) async {
+    final main = await open(['blue.mp4']);
+    final second = (await open(['red.mp4'])).sources.single;
+    final portrait = (await open(['portrait.mp4'])).sources.single;
+    EditDoc add(MediaSource source, Presenter Function(Presenter)? change) {
+      final p = Presenter(
+        sourceId: source.id,
+        startUs: 1 * s,
+        inUs: 1 * s,
+        outUs: 3 * s,
+        x: .75,
+        y: .75,
+        w: .3,
+        h: .4,
+        shape: PresenterShape.box,
+      );
+      return main.copyWith(
+        sources: [...main.sources, source],
+        presenter: () => change?.call(p) ?? p,
+      );
+    }
+
+    final doc = add(
+      second,
+      (p) =>
+          p.copyWith(shape: PresenterShape.rounded, outline: () => 0xFFFFFFFF),
+    );
+    final e = await export(doc);
+    expectDone(e, doc);
+    final uri = e.outputUri!;
+    // Read first, because an iPhone keeps only the last export.
+    final db = await host.loudness(uri, kLoudnessWindowUs);
+    Future<int> red(int at, double x, double y) async =>
+        (await rgb(uri, at, x, y)).$1;
+    expect(await red(500000, .75, .75), lessThan(60));
+    expect(await red(2 * s, .75, .75), greaterThan(200));
+    expect(await red(2 * s, .5, .75), lessThan(60));
+    expect(await red(2 * s, .605, .56), lessThan(110), reason: 'round corner');
+    final (_, green, _) = await rgb(uri, 2 * s, .75, .557);
+    expect(green, greaterThan(150), reason: 'white outline');
+    expect(await red(3500000, .75, .75), lessThan(60));
+    // Only the second recording has sound.
+    double at(int us) => db[us ~/ kLoudnessWindowUs];
+    expect(at(500000), lessThan(-50));
+    expect(at(2 * s), greaterThan(-30));
+    expect(at(3500000), lessThan(-50));
+
+    // A turned recording is shown upright and fills its place. Its bars lie
+    // one above the other, and the second row of the picture is hidden too.
+    final turned = add(portrait, (p) => p.copyWith(w: .25, h: .8, y: .5))
+        .copyWith(
+          marks: [
+            Mark(
+              id: id(),
+              kind: MarkKind.black,
+              startUs: 0,
+              endUs: 4 * s,
+              x: .75,
+              y: .5,
+              w: .5,
+              h: .1,
+            ),
+          ],
+        );
+    final f = await export(turned);
+    expectDone(f, turned);
+    final (left, right) = (
+      await rgb(f.outputUri!, 2 * s, .66, .2),
+      await rgb(f.outputUri!, 2 * s, .84, .2),
+    );
+    expect((left.$1 - right.$1).abs(), lessThan(40), reason: '$left $right');
+    expect((await rgb(f.outputUri!, 2 * s, .75, .5)).$2, lessThan(40));
+    await playToEnd(turned, [2 * s, 1200000, 0]);
+  });
+
+  testWidgets('replaces what is behind a person', (_) async {
+    // A drawn person in front of a gray wall, as a square video.
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder)..scale(2);
+    void oval(double x, double y, double w, double h, int color) =>
+        canvas.drawOval(
+          ui.Rect.fromCenter(center: ui.Offset(x, y), width: w, height: h),
+          ui.Paint()..color = ui.Color(color),
+        );
+    canvas.drawColor(const ui.Color(0xFF789678), ui.BlendMode.src);
+    oval(128, 270, 190, 190, 0xFF3C5096);
+    canvas.drawRect(
+      const ui.Rect.fromLTRB(112, 150, 144, 185),
+      ui.Paint()..color = const ui.Color(0xFFCDA087),
+    );
+    oval(128, 105, 104, 116, 0xFF3C281E);
+    oval(128, 118, 84, 108, 0xFFDEB296);
+    for (final x in [110.0, 146.0]) {
+      oval(x, 98, 18, 4, 0xFF3C281E);
+      oval(x, 110, 16, 10, 0xFFFFFFFF);
+      oval(x, 110, 8, 8, 0xFF322319);
+    }
+    oval(128, 130, 10, 20, 0xFFC8967D);
+    oval(128, 152, 32, 9, 0xFFB45050);
+    final image = await recorder.endRecording().toImage(512, 512);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    final drawn = File('${_samples.path}/person.png')
+      ..writeAsBytesSync(png!.buffer.asUint8List());
+    final scene = (await open(['blue.mp4'])).copyWith(
+      ratio: CanvasRatio.square,
+      marks: [
+        Mark(
+          id: id(),
+          kind: MarkKind.image,
+          startUs: 0,
+          endUs: 4 * s,
+          x: .5,
+          y: .5,
+          w: 1,
+          h: 1,
+          uri: 'file://${drawn.path}',
+        ),
+      ],
+    );
+    final made = await export(scene, bitrate: 6000000);
+    expectDone(made, scene);
+    var uri = made.outputUri!;
+    // An iPhone keeps only the last export.
+    const own = 'freeedit://exports/';
+    if (uri.startsWith(own)) {
+      final path = Uri.decodeComponent(uri.substring(own.length));
+      final app = Directory.systemTemp.parent.path;
+      final copy = '${_samples.path}/person.mp4';
+      File('$app/Library/Caches/exports/$path').copySync(copy);
+      uri = 'file://$copy';
+    }
+    final source = MediaSource(
+      id: id(),
+      uri: uri,
+      name: 'person.mp4',
+      durationUs: made.durationUs!,
+      width: made.width!,
+      height: made.height!,
+      hasVideo: true,
+      hasAudio: true,
+    );
+    void face((int, int, int) seen) {
+      expect(seen.$1, inInclusiveRange(200, 245), reason: '$seen');
+      expect(seen.$3, inInclusiveRange(120, 180), reason: '$seen');
+    }
+
+    final person = const EditDoc().addMedia([source], id);
+    final red = person.copyWith(
+      background: () =>
+          const Background(mode: BackgroundMode.color, color: 0xFFFF0000),
+    );
+    final e = await export(red);
+    expectDone(e, red);
+    for (final at in [300000, 3 * s]) {
+      face(await rgb(e.outputUri!, at, .5, .42));
+      for (final (x, y) in [(.05, .1), (.95, .5), (.2, .3)]) {
+        final (r, _, b) = await rgb(e.outputUri!, at, x, y);
+        expect(r, greaterThan(200), reason: 'at $x, $y');
+        expect(b, lessThan(60), reason: 'at $x, $y');
+      }
+    }
+    await playToEnd(red, [2 * s, 0]);
+
+    // As a presenter on another recording, without a background.
+    final main = await open(['red.mp4']);
+    final cut = main.copyWith(
+      sources: [...main.sources, source],
+      presenter: () => Presenter(
+        sourceId: source.id,
+        startUs: 0,
+        inUs: 0,
+        outUs: 3 * s,
+        x: .5,
+        y: .5,
+        w: .45,
+        h: .8,
+        effect: PresenterEffect.remove,
+      ),
+    );
+    final f = await export(cut);
+    expectDone(f, cut);
+    face(await rgb(f.outputUri!, 2 * s, .5, .44));
+    expect((await rgb(f.outputUri!, 2 * s, .32, .2)).$3, lessThan(60));
+    // Blurring keeps the person and the color around them.
+    final soft = cut.copyWith(
+      presenter: () => cut.presenter!.copyWith(effect: PresenterEffect.blur),
+      background: () => const Background(),
+    );
+    final g = await export(soft);
+    expectDone(g, soft);
+    face(await rgb(g.outputUri!, 2 * s, .5, .44));
+    final (_, wall, _) = await rgb(g.outputUri!, 2 * s, .32, .2);
+    expect(wall, inInclusiveRange(125, 175));
+  });
+
   testWidgets('saves only the sound', (_) async {
     final doc = await open(['talk.mp4']);
     expectDone(await export(doc, audioOnly: true), doc);

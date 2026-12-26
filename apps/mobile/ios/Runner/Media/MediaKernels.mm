@@ -7,6 +7,7 @@
 
 #include "../../../android/app/src/main/cpp/denoiser.h"
 #include "../../../android/app/src/main/cpp/leveler.h"
+#include "../../../android/app/src/main/cpp/person.h"
 
 void HideArea(uint8_t *pixels, size_t stride, int left, int top, int right, int bottom,
               int columns, int rows, HideStyle style) {
@@ -125,6 +126,44 @@ using freeedit::kHop;
   if (_same) {
     for (size_t i = 0; i < kHop * n; i++) out[i] = out[i - i % n];
   }
+}
+
+@end
+
+@implementation PersonFinder {
+  std::unique_ptr<freeedit::PersonFinder::Run> _run;
+  std::vector<uint8_t> _rgba;
+}
+
++ (NSInteger)side { return freeedit::PersonFinder::kSide; }
+
+- (instancetype)init {
+  static std::shared_ptr<const freeedit::PersonFinder> model;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    NSURL *url = [NSBundle.mainBundle URLForResource:@"person" withExtension:@"bin"];
+    NSData *data = url ? [NSData dataWithContentsOfURL:url] : nil;
+    if (data) model = freeedit::PersonFinder::load(static_cast<const uint8_t *>(data.bytes), data.length);
+  });
+  if (!model || !(self = [super init])) return nil;
+  _run = std::make_unique<freeedit::PersonFinder::Run>(model);
+  _rgba.resize(freeedit::PersonFinder::kSide * freeedit::PersonFinder::kSide * 4);
+  return self;
+}
+
+- (NSData *)find:(const uint8_t *)bgra bytesPerRow:(size_t)bytesPerRow fresh:(BOOL)fresh {
+  constexpr int side = freeedit::PersonFinder::kSide;
+  for (int y = 0; y < side; y++) {
+    const uint8_t *p = bgra + y * bytesPerRow;
+    uint8_t *out = &_rgba[size_t(y) * side * 4];
+    for (int x = 0; x < side * 4; x += 4) {
+      out[x] = p[x + 2];
+      out[x + 1] = p[x + 1];
+      out[x + 2] = p[x];
+      out[x + 3] = 255;
+    }
+  }
+  return [NSData dataWithBytes:_run->find(_rgba.data(), fresh) length:side * side];
 }
 
 @end

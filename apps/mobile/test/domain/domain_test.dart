@@ -420,6 +420,55 @@ void main() {
     expect(MediaEngine.plan(two()).backdrop, null);
   });
 
+  test('a presenter stays on the picture and with its moment', () {
+    final doc = two();
+    const second = MediaSource(
+      id: 'cam',
+      uri: 'file:///cam',
+      name: 'cam.mp4',
+      durationUs: 4000000,
+      width: 640,
+      height: 480,
+      hasVideo: true,
+      hasAudio: true,
+    );
+    final with_ = doc.copyWith(
+      sources: [...doc.sources, second],
+      presenter: () => Presenter(
+        sourceId: 'cam',
+        startUs: doc.durationUs - 1000000,
+        inUs: 500000,
+        outUs: 4000000,
+        x: .8,
+        y: .8,
+        w: .3,
+        h: .3,
+        muteMain: true,
+      ),
+      background: () =>
+          const Background(mode: BackgroundMode.image, uri: 'file:///wall'),
+    );
+    final p = MediaEngine.plan(with_).presenter!;
+    expect(p.outUs - p.inUs, 1000000, reason: 'ends with the project');
+    expect(MediaEngine.plan(with_).clips.map((c) => c.volume), everyElement(0));
+    expect(with_.hasAudio, true);
+    expect(with_.uris, containsAll(['file:///cam', 'file:///wall']));
+    expect(with_.tidy.sources, hasLength(with_.sources.length));
+    expect(
+      with_.copyWith(presenter: () => null).tidy.sources,
+      isNot(contains(second)),
+    );
+    final moved = with_.presenter!.copyWith(x: 2, w: 5);
+    expect((moved.x, moved.w), (.5, 1.0));
+    final saved = EditDoc.fromJson(
+      jsonDecode(jsonEncode(with_.toJson())) as Map<String, Object?>,
+    );
+    expect(jsonEncode(saved.toJson()), jsonEncode(with_.toJson()));
+    // Footage before it is cut away, so it starts earlier.
+    final cut = with_.trim(0, 1000000, with_.clips.first.outUs);
+    expect(cut.presenter!.startUs, with_.presenter!.startUs - 1000000);
+  });
+
   test('history is bounded and clears redo on a new edit', () {
     final h = History(0, limit: 2)
       ..push(1)

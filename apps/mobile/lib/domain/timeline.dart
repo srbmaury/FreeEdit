@@ -72,6 +72,14 @@ extension Timeline on EditDoc {
           if (_follow(z.startUs, z.endUs, result) case (final start, final end))
             z.copyWith(startUs: start, endUs: end),
       ],
+      // Like speech, it stays with the moment where it starts.
+      presenter: () => switch (presenter) {
+        final p? => p.copyWith(
+          startUs:
+              _follow(p.startUs, p.startUs + p.outUs - p.inUs, result)?.$1 ?? 0,
+        ),
+        null => null,
+      },
     );
   }
 
