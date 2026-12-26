@@ -102,7 +102,8 @@ class FakeHost extends MediaHost {
   @override
   Future<void> pause() async {}
   @override
-  Future<void> seek(int us) async {}
+  Future<void> seek(int us) async => seeks.add(us);
+  final List<int> seeks = [];
   @override
   Future<void> releasePreview() async {}
   List<SpeechVoice> installed = [
@@ -859,6 +860,31 @@ void main() {
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
     expect((await saved()).presenter!.shape, PresenterShape.circle);
+    await finish(tester);
+  });
+
+  testWidgets('playing at the end starts over', (tester) async {
+    await openTool(tester, 'backdrop');
+    await tester.tap(find.byTooltip('Close Backdrop'));
+    await tester.pumpAndSettle();
+    final total = (await saved()).durationUs;
+    for (final (at, seeks) in [
+      (total ~/ 2, <int>[]),
+      (total - 1, [0]),
+    ]) {
+      engine.onPreview(
+        PreviewState(
+          positionUs: at,
+          playing: false,
+          buffering: false,
+          ended: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      host.seeks.clear();
+      await tester.tap(find.byIcon(Icons.play_arrow));
+      expect(host.seeks, seeks);
+    }
     await finish(tester);
   });
 

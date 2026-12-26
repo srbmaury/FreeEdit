@@ -234,7 +234,7 @@ class EditorController extends Notifier<EditorState> {
     _previewTimer?.cancel();
     state = state.copyWith(draft: () => doc, view: () => null);
     _show(doc, atUs: atUs);
-    play();
+    _platform(_media.host.play());
   }
 
   void applyDraft() {
@@ -348,7 +348,13 @@ class EditorController extends Notifier<EditorState> {
     );
   }
 
-  void play() => _platform(_media.host.play());
+  /// Plays on, or from the start again at the end. After an edit there, the
+  /// player is a moment before the end, so it can't tell by itself.
+  void play() {
+    if (preview.value.positionUs > state.shown.durationUs - 100000) seek(0);
+    _platform(_media.host.play());
+  }
+
   void pause() => _platform(_media.host.pause());
 
   void seek(int us) {
