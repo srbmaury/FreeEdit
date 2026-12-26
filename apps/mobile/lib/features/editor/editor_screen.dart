@@ -17,6 +17,7 @@ import 'editor_controller.dart';
 import 'panels/clip_panels.dart';
 import 'panels/marks_panel.dart';
 import 'panels/narration_panel.dart';
+import 'panels/panel.dart';
 import 'panels/silence_panel.dart';
 import 'panels/text_panels.dart';
 import 'timeline_view.dart';
@@ -45,6 +46,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   TextItem? _text;
   Narration? _narration;
   Mark? _mark;
+  int _opened = 0;
+  final _guard = PanelGuard();
 
   EditorController get _editor =>
       ref.read(editorProvider(widget.projectId).notifier);
@@ -70,12 +73,27 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     }
   }
 
-  void _open(Tool tool, {TextItem? text, Narration? narration, Mark? mark}) {
-    _editor
-      ..pause()
-      ..discardDraft();
+  Future<void> _open(
+    Tool tool, {
+    TextItem? text,
+    Narration? narration,
+    Mark? mark,
+  }) async {
+    // These tools hold all captions or marks, so they move to another one.
+    final stays =
+        tool == _tool &&
+        (tool == Tool.subtitles || text == null && mark != null);
+    if (!stays) {
+      if (_tool != null && !await _guard.mayLeave(context)) return;
+      if (!mounted) return;
+      _editor.discardDraft();
+      _readyNarration = null;
+    }
+    _guard.unsaved = stays && _guard.unsaved;
+    _editor.pause();
     ref.read(analyticsProvider).log(AppEvent.toolUsed, {'tool': tool.name});
     setState(() {
+      _opened++;
       _tool = tool;
       _text = text;
       _narration = narration;
@@ -84,6 +102,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   }
 
   void _close() {
+    _guard.unsaved = false;
     _editor.discardDraft();
     setState(() {
       _readyNarration = null;
@@ -160,11 +179,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     final state = ref.watch(editorProvider(widget.projectId));
     final ready =
         !state.loading && state.error == null && state.missing.isEmpty;
-    return PopScope(
-      canPop: _tool == null,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped) _close();
-      },
+    return AnnotatedRegion(
+      value: systemBars(FeColors.dark, Brightness.dark),
       child: Scaffold(
         appBar: AppBar(
           leading: IconButton(
@@ -181,12 +197,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
                     if (name != null) await _editor.rename(name);
                   }
                 : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(
-                state.name,
-                style: context.text.titleMedium,
-                overflow: TextOverflow.ellipsis,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 48),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(
+                  state.name,
+                  style: context.text.titleSmall?.copyWith(height: 1.2),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
             ),
           ),
@@ -287,7 +309,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       return SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: [timeline, _toolbar(state)],
+          children: [
+            timeline,
+            LayoutBuilder(
+              builder: (context, box) => _toolbar(state, box.maxWidth),
+            ),
+          ],
         ),
       );
     }
@@ -296,7 +323,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       children: [
         // Little is left when the keyboard is open or the phone is sideways.
         if (height > 380) timeline,
-        Flexible(child: _panel(_tool!)),
+        Flexible(
+          child: PanelScope(guard: _guard, child: _panel(_tool!)),
+        ),
       ],
     );
   }
@@ -314,21 +343,27 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       Tool.filters => FilterPanel(id, onClose: _close),
       Tool.text => TextPanel(
         id,
-        key: ValueKey(_text?.id),
+        key: ValueKey(_opened),
         item: _text,
         onClose: _close,
       ),
-      Tool.subtitles => SubtitlesPanel(id, onClose: _close),
+      Tool.subtitles => SubtitlesPanel(
+        id,
+        item: _text,
+        opened: _opened,
+        onClose: _close,
+      ),
       Tool.hide || Tool.annotate => MarksPanel(
         id,
-        key: ValueKey((tool, _mark?.id)),
+        key: ValueKey(tool),
         hides: tool == Tool.hide,
         item: _mark,
+        opened: _opened,
         onClose: _close,
       ),
       Tool.narration => NarrationPanel(
         id,
-        key: ValueKey(_narration?.id),
+        key: ValueKey(_opened),
         item: _narration,
         made: _readyNarration,
         onClose: _close,
@@ -338,7 +373,9 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     };
   }
 
-  Widget _toolbar(EditorState state) {
+  Widget _toolbar(EditorState state, double available) {
+    // Half a button at the edge shows that there are more to the side.
+    final width = available / ((available / 72 - .5).floorToDouble() + .5);
     final video = state.doc.hasVideo;
     final audio = state.doc.source(state.clip).hasAudio;
     Widget button(IconData icon, String label, VoidCallback? onTap) =>
@@ -348,7 +385,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
           child: InkWell(
             onTap: onTap,
             child: ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 72, minHeight: 60),
+              constraints: BoxConstraints(minWidth: width, minHeight: 60),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Column(
@@ -557,7 +594,7 @@ class _Missing extends StatelessWidget {
       for (final s in state.missing)
         ListTile(
           contentPadding: EdgeInsets.zero,
-          title: Text(s.name),
+          title: Text(state.doc.sourceLabel(s)),
           subtitle: Text(timecode(s.durationUs)),
           trailing: OutlinedButton(
             onPressed: () async {

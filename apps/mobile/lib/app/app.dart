@@ -55,6 +55,10 @@ class _FreeEditAppState extends ConsumerState<FreeEditApp> {
       theme: feTheme(Brightness.light),
       darkTheme: feTheme(Brightness.dark),
       themeMode: settings.theme,
+      builder: (context, child) => AnnotatedRegion(
+        value: systemBars(context.fe, Theme.of(context).brightness),
+        child: child!,
+      ),
       routerConfig: ref.watch(routerProvider),
     );
   }

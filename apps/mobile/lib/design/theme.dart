@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// Tokens from the FreeEdit design kit (DESIGN_TOKENS.json and UI_UX.md).
 @immutable
@@ -63,6 +64,21 @@ const timecodeStyle = TextStyle(
   fontFamilyFallback: ['monospace'],
   fontSize: 12,
 );
+
+/// Makes the phone's own bars match the app, whatever theme the phone uses.
+SystemUiOverlayStyle systemBars(FeColors c, Brightness brightness) {
+  final icons = brightness == Brightness.dark
+      ? Brightness.light
+      : Brightness.dark;
+  return SystemUiOverlayStyle(
+    statusBarColor: Colors.transparent,
+    statusBarBrightness: brightness,
+    statusBarIconBrightness: icons,
+    systemNavigationBarColor: c.background,
+    systemNavigationBarIconBrightness: icons,
+    systemNavigationBarContrastEnforced: false,
+  );
+}
 
 ThemeData feTheme(Brightness brightness) {
   final c = brightness == Brightness.dark ? FeColors.dark : FeColors.light;

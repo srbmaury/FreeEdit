@@ -1,5 +1,7 @@
 import 'dart:math' as math;
 
+import 'format.dart';
+
 /// All times are integer microseconds. Overlay positions are fractions of the
 /// output canvas (0..1), and text size is a fraction of its short side.
 const int kSchemaVersion = 1;
@@ -517,6 +519,14 @@ class EditDoc {
 
   MediaSource source(Clip clip) =>
       sources.firstWhere((s) => s.id == clip.sourceId);
+
+  /// What to call a file on screen, such as "Trip.mp4" or "Video 2".
+  String sourceLabel(MediaSource source) {
+    if (readableName(source.name) != null) return source.name;
+    final alike = sources.where((s) => s.hasVideo == source.hasVideo).toList();
+    final number = alike.indexWhere((s) => s.id == source.id) + 1;
+    return '${source.hasVideo ? 'Video' : 'Audio'} $number';
+  }
 
   bool get hasVideo => clips.any((c) => source(c).hasVideo);
   bool get hasAudio =>

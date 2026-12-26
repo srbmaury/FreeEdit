@@ -28,23 +28,26 @@ class ToolGrid extends ConsumerWidget {
             color: context.fe.raised,
             borderRadius: BorderRadius.circular(6),
             clipBehavior: Clip.hardEdge,
-            child: InkWell(
-              onTap: () => startProject(context, ref, tool: tool),
-              child: Padding(
-                padding: const EdgeInsets.all(8),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(tool.icon, size: 22, color: context.fe.selected),
-                    const SizedBox(height: 6),
-                    Text(
-                      tool.label,
-                      textAlign: TextAlign.center,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.text.bodyMedium?.copyWith(height: 1.15),
-                    ),
-                  ],
+            child: Semantics(
+              button: true,
+              child: InkWell(
+                onTap: () => startProject(context, ref, tool: tool),
+                child: Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(tool.icon, size: 22, color: context.fe.selected),
+                      const SizedBox(height: 6),
+                      Text(
+                        tool.label,
+                        textAlign: TextAlign.center,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.text.bodyMedium?.copyWith(height: 1.15),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),

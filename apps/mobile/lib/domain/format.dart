@@ -34,3 +34,11 @@ String fileSize(int bytes) {
   }
   return '${v.toStringAsFixed(v < 10 ? 1 : 0)} ${units[i]}';
 }
+
+/// The file's name without its ending. Null when it is only a number, which
+/// the photo picker often gives instead of the real name.
+String? readableName(String fileName) {
+  final dot = fileName.lastIndexOf('.');
+  final name = (dot > 0 ? fileName.substring(0, dot) : fileName).trim();
+  return RegExp(r'^\d*$').hasMatch(name) ? null : name;
+}

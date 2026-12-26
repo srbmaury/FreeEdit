@@ -177,7 +177,17 @@ class _TimeFieldState extends State<TimeField> {
     if (_text.text == _format()) return;
     final v = parseTimecode(_text.text);
     setState(() => _error = v == null ? 'Use minutes:seconds' : null);
-    if (v != null) widget.onChanged(v);
+    if (v == null) return;
+    widget.onChanged(v);
+    // Shows what was used, which can differ when the time was out of range.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _text.text = _format();
+    });
+  }
+
+  /// Used while typing, so that no button can miss a time just typed.
+  void _typed(String text) {
+    if (parseTimecode(text) case final v?) widget.onChanged(v);
   }
 
   @override
@@ -200,6 +210,7 @@ class _TimeFieldState extends State<TimeField> {
             labelText: widget.label,
             errorText: _error,
           ),
+          onChanged: _typed,
           onSubmitted: (_) => _submit(),
         ),
       ),
@@ -569,7 +580,7 @@ class _MergePanelState extends ConsumerState<MergePanel> with _Editing {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          source.name,
+                          doc.sourceLabel(source),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),

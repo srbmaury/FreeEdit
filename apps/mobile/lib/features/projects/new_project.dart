@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../app/providers.dart';
 import '../../design/widgets.dart';
+import '../../domain/format.dart';
 import '../../domain/project.dart';
 import '../../domain/timeline.dart';
 import '../../services/analytics.dart';
@@ -89,15 +90,12 @@ Future<void> startProject(
 
 /// The photo picker often gives a bare number instead of the file's name.
 String projectTitle(String fileName, DateTime now) {
-  final dot = fileName.lastIndexOf('.');
-  final name = (dot > 0 ? fileName.substring(0, dot) : fileName).trim();
   const months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
-  return RegExp(r'^\d*$').hasMatch(name)
-      ? 'Project ${now.day} ${months[now.month - 1]}'
-      : name;
+  return readableName(fileName) ??
+      'Project ${now.day} ${months[now.month - 1]}';
 }
 
 Future<PickKind?> _askKind(BuildContext context) => showModalBottomSheet(
