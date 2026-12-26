@@ -79,6 +79,9 @@ class MediaEngine implements MediaEvents {
       fill: doc.fit == FitMode.fill,
       hasVideo: doc.hasVideo,
       hasAudio: doc.hasAudio,
+      levelSpeech: doc.levelSpeech,
+      fadeInUs: math.min(doc.fadeInUs, doc.durationUs ~/ 2),
+      fadeOutUs: math.min(doc.fadeOutUs, doc.durationUs ~/ 2),
       clips: [
         for (final c in doc.clips)
           PlanClip(

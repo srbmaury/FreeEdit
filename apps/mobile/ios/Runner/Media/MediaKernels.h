@@ -22,4 +22,11 @@ void HideArea(uint8_t *pixels, size_t bytesPerRow, int left, int top, int right,
 - (void)process:(const int16_t *)input output:(int16_t *)output keep:(float)keep;
 @end
 
+/// Brings quiet and loud speech closer together, shared with Android.
+@interface SpeechLeveler : NSObject
+- (instancetype)initWithRate:(NSInteger)rate channels:(NSInteger)channels;
+/// Interleaved samples, changed in place.
+- (void)process:(int16_t *)samples frames:(NSInteger)frames;
+@end
+
 NS_ASSUME_NONNULL_END

@@ -343,6 +343,20 @@ void main() {
     expect(NoiseRemoval.natural.kept, closeTo(.126, .001));
   });
 
+  test('sound fades are saved and never overlap', () {
+    final doc = two()
+        .trim(0, 0, 2 * s)
+        .deleteClip(1)
+        .copyWith(levelSpeech: true, fadeInUs: 5 * s, fadeOutUs: s ~/ 2);
+    final plan = MediaEngine.plan(doc);
+    expect((plan.fadeInUs, plan.fadeOutUs), (1 * s, s ~/ 2));
+    final saved = EditDoc.fromJson(doc.toJson());
+    expect((saved.levelSpeech, saved.fadeInUs), (true, 5 * s));
+    final old = two().toJson()
+      ..removeWhere((k, _) => k == 'fadeInUs' || k == 'levelSpeech');
+    expect(EditDoc.fromJson(old).fadeInUs, 0);
+  });
+
   test('history is bounded and clears redo on a new edit', () {
     final h = History(0, limit: 2)
       ..push(1)

@@ -453,6 +453,8 @@ class Mark {
   }
 }
 
+const int kMaxSoundFadeUs = 5000000;
+
 const double kMinZoom = 1.1;
 const double kMaxZoom = 3;
 const int kZoomEaseUs = 350000;
@@ -583,6 +585,9 @@ class EditDoc {
     this.narrations = const [],
     this.marks = const [],
     this.zooms = const [],
+    this.levelSpeech = false,
+    this.fadeInUs = 0,
+    this.fadeOutUs = 0,
     this.ratio = CanvasRatio.original,
     this.fit = FitMode.fit,
   });
@@ -593,6 +598,12 @@ class EditDoc {
   final List<Narration> narrations;
   final List<Mark> marks;
   final List<Zoom> zooms;
+
+  /// Brings quiet and loud speech closer together.
+  final bool levelSpeech;
+
+  /// How long the sound takes to appear and disappear.
+  final int fadeInUs, fadeOutUs;
   final CanvasRatio ratio;
   final FitMode fit;
 
@@ -676,6 +687,9 @@ class EditDoc {
     List<Narration>? narrations,
     List<Mark>? marks,
     List<Zoom>? zooms,
+    bool? levelSpeech,
+    int? fadeInUs,
+    int? fadeOutUs,
     CanvasRatio? ratio,
     FitMode? fit,
   }) => EditDoc(
@@ -685,6 +699,9 @@ class EditDoc {
     narrations: narrations ?? this.narrations,
     marks: marks ?? this.marks,
     zooms: zooms ?? this.zooms,
+    levelSpeech: levelSpeech ?? this.levelSpeech,
+    fadeInUs: fadeInUs ?? this.fadeInUs,
+    fadeOutUs: fadeOutUs ?? this.fadeOutUs,
     ratio: ratio ?? this.ratio,
     fit: fit ?? this.fit,
   );
@@ -697,6 +714,9 @@ class EditDoc {
     'narrations': [for (final n in narrations) n.toJson()],
     'marks': [for (final m in marks) m.toJson()],
     'zooms': [for (final z in zooms) z.toJson()],
+    'levelSpeech': levelSpeech,
+    'fadeInUs': fadeInUs,
+    'fadeOutUs': fadeOutUs,
     'ratio': ratio.name,
     'fit': fit.name,
   };
@@ -718,6 +738,12 @@ class EditDoc {
       narrations: list('narrations', Narration.fromJson),
       marks: list('marks', Mark.fromJson),
       zooms: list('zooms', Zoom.fromJson),
+      levelSpeech: j['levelSpeech'] == true,
+      fadeInUs: _int(j['fadeInUs'] ?? 0, 'fade in').clamp(0, kMaxSoundFadeUs),
+      fadeOutUs: _int(
+        j['fadeOutUs'] ?? 0,
+        'fade out',
+      ).clamp(0, kMaxSoundFadeUs),
       ratio: _enum(CanvasRatio.values, j['ratio']),
       fit: _enum(FitMode.values, j['fit']),
     );

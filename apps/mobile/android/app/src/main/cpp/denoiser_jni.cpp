@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "denoiser.h"
+#include "leveler.h"
 
 using freeedit::Denoiser;
 using freeedit::kHop;
@@ -67,6 +68,23 @@ Java_com_srbmaury_freeedit_media_NoiseModel_process(
   if (channels.same) {
     for (size_t i = 0; i < kHop * n; i++) out[i] = out[i - i % n];
   }
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_srbmaury_freeedit_media_LevelProcessor_create(JNIEnv*, jobject, jint rate, jint channels) {
+  return reinterpret_cast<jlong>(new freeedit::Leveler(rate, channels));
+}
+
+JNIEXPORT void JNICALL
+Java_com_srbmaury_freeedit_media_LevelProcessor_free(JNIEnv*, jobject, jlong handle) {
+  delete reinterpret_cast<freeedit::Leveler*>(handle);
+}
+
+JNIEXPORT void JNICALL
+Java_com_srbmaury_freeedit_media_LevelProcessor_process(
+    JNIEnv* env, jobject, jlong handle, jobject samples, jint frames) {
+  auto* data = static_cast<int16_t*>(env->GetDirectBufferAddress(samples));
+  reinterpret_cast<freeedit::Leveler*>(handle)->process(data, frames);
 }
 
 }  // extern "C"

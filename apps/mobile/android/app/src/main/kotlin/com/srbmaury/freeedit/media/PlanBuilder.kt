@@ -86,9 +86,13 @@ object PlanBuilder {
         val sequences = if (plan.crossfades) {
             crossfaded(context, plan, video, C.TRACK_TYPE_AUDIO in tracks, maxFps, preview)
         } else {
+            var start = 0L
             listOf(
                 EditedMediaItemSequence.Builder(tracks)
-                    .addItems(plan.clips.map { item(context, it, plan, video, C.TRACK_TYPE_AUDIO in tracks, maxFps) })
+                    .addItems(plan.clips.map { clip ->
+                        item(context, clip, plan, video, C.TRACK_TYPE_AUDIO in tracks, maxFps, startUs = start)
+                            .also { start += clip.lengthUs }
+                    })
                     .build()
             )
         }
@@ -145,7 +149,7 @@ object PlanBuilder {
                 if (clip.fadeUs > 0) on = 1 - on
                 val end = start + clip.lengthUs
                 if (clip.hasAudio) {
-                    tracks[on].add(item(context, clip, plan, false, true, maxFps, fadeOut(i)), start, end)
+                    tracks[on].add(item(context, clip, plan, false, true, maxFps, fadeOut(i), start), start, end)
                 }
                 start = end - fadeOut(i)
             }
@@ -192,6 +196,7 @@ object PlanBuilder {
                 if (n.durationUs < n.sourceDurationUs) {
                     add(GainProcessor(fades(0, min(50_000, n.durationUs), n.durationUs)))
                 }
+                ends(plan, n.startUs, n.durationUs)?.let(::add)
             }
             lane.add(
                 EditedMediaItem.Builder(media)
@@ -301,6 +306,7 @@ object PlanBuilder {
         audio: Boolean,
         maxFps: Int?,
         fadeOutUs: Long = 0,
+        startUs: Long = 0,
     ): EditedMediaItem {
         val media = MediaItem.Builder()
             .setUri(Uri.parse(clip.uri))
@@ -317,10 +323,12 @@ object PlanBuilder {
                 add(SonicAudioProcessor().apply { setOutputSampleRateHz(NoiseModel.SAMPLE_RATE) })
                 add(NoiseProcessor(context.applicationContext, noise.toFloat()))
             }
+            if (audio && plan.levelSpeech) add(LevelProcessor())
             if (audio && clip.volume != 1.0) add(gain(clip.volume.toFloat()))
             if (audio && plan.crossfades && clip.fadeUs + fadeOutUs > 0) {
                 add(GainProcessor(fades(clip.fadeUs, fadeOutUs, clip.lengthUs)))
             }
+            if (audio) ends(plan, startUs, clip.lengthUs)?.let(::add)
         }
         val picture = buildList<Effect> {
             if (video) {
@@ -355,6 +363,29 @@ object PlanBuilder {
                 if (video && maxFps != null) setFrameRate(maxFps)
             }
             .build()
+    }
+
+    /** Fades the start and end of the project, for sound that plays from [startUs]. */
+    private fun ends(plan: EditPlan, startUs: Long, lengthUs: Long): AudioProcessor? {
+        val total = plan.clips.sumOf { it.lengthUs - it.fadeUs }
+        val fadesIn = startUs < plan.fadeInUs
+        val fadesOut = startUs + lengthUs > total - plan.fadeOutUs
+        if (!fadesIn && !fadesOut) return null
+        return GainProcessor(object : GainProcessor.GainProvider {
+            override fun getGainFactorAtSamplePosition(samplePosition: Long, sampleRate: Int): Float {
+                val us = startUs + samplePosition * 1_000_000.0 / sampleRate
+                val appeared = if (fadesIn) us / plan.fadeInUs else 1.0
+                val left = if (fadesOut) (total - us) / plan.fadeOutUs else 1.0
+                return minOf(appeared, left, 1.0).coerceAtLeast(0.0).toFloat()
+            }
+
+            override fun isUnityUntil(samplePosition: Long, sampleRate: Int): Long {
+                if (getGainFactorAtSamplePosition(samplePosition, sampleRate) != 1f) return C.TIME_UNSET
+                if (!fadesOut) return C.TIME_END_OF_SOURCE
+                val until = (total - plan.fadeOutUs - startUs) * sampleRate / 1_000_000
+                return maxOf(until, samplePosition + 1)
+            }
+        })
     }
 
     private fun fades(inUs: Long, outUs: Long, lengthUs: Long) = DefaultGainProvider.Builder(1f).apply {

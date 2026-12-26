@@ -802,6 +802,9 @@ class EditPlan {
     required this.narrations,
     required this.marks,
     required this.zooms,
+    required this.levelSpeech,
+    required this.fadeInUs,
+    required this.fadeOutUs,
     required this.width,
     required this.height,
     required this.fill,
@@ -818,6 +821,14 @@ class EditPlan {
   List<PlanMark> marks;
 
   List<PlanZoom> zooms;
+
+  /// Makes quiet speech in the clips louder and loud speech quieter.
+  bool levelSpeech;
+
+  /// How long all sound takes to appear and disappear.
+  int fadeInUs;
+
+  int fadeOutUs;
 
   int width;
 
@@ -836,6 +847,9 @@ class EditPlan {
       narrations,
       marks,
       zooms,
+      levelSpeech,
+      fadeInUs,
+      fadeOutUs,
       width,
       height,
       fill,
@@ -856,11 +870,14 @@ class EditPlan {
       narrations: (result[2]! as List<Object?>).cast<PlanNarration>(),
       marks: (result[3]! as List<Object?>).cast<PlanMark>(),
       zooms: (result[4]! as List<Object?>).cast<PlanZoom>(),
-      width: result[5]! as int,
-      height: result[6]! as int,
-      fill: result[7]! as bool,
-      hasVideo: result[8]! as bool,
-      hasAudio: result[9]! as bool,
+      levelSpeech: result[5]! as bool,
+      fadeInUs: result[6]! as int,
+      fadeOutUs: result[7]! as int,
+      width: result[8]! as int,
+      height: result[9]! as int,
+      fill: result[10]! as bool,
+      hasVideo: result[11]! as bool,
+      hasAudio: result[12]! as bool,
     );
   }
 
@@ -878,6 +895,9 @@ class EditPlan {
         _deepEquals(narrations, other.narrations) &&
         _deepEquals(marks, other.marks) &&
         _deepEquals(zooms, other.zooms) &&
+        _deepEquals(levelSpeech, other.levelSpeech) &&
+        _deepEquals(fadeInUs, other.fadeInUs) &&
+        _deepEquals(fadeOutUs, other.fadeOutUs) &&
         _deepEquals(width, other.width) &&
         _deepEquals(height, other.height) &&
         _deepEquals(fill, other.fill) &&
@@ -891,7 +911,7 @@ class EditPlan {
 
   @override
   String toString() {
-    return 'EditPlan(clips: $clips, texts: $texts, narrations: $narrations, marks: $marks, zooms: $zooms, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
+    return 'EditPlan(clips: $clips, texts: $texts, narrations: $narrations, marks: $marks, zooms: $zooms, levelSpeech: $levelSpeech, fadeInUs: $fadeInUs, fadeOutUs: $fadeOutUs, width: $width, height: $height, fill: $fill, hasVideo: $hasVideo, hasAudio: $hasAudio)';
   }
 }
 

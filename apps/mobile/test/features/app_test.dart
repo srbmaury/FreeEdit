@@ -653,6 +653,22 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('sound is levelled and faded for the whole project', (
+    tester,
+  ) async {
+    await openTool(tester, 'sound');
+    await tester.tap(find.text('Even out speech'));
+    await tester.drag(find.byType(Slider).first, const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(host.plan!.levelSpeech, true);
+    expect(host.plan!.fadeInUs, greaterThan(1000000));
+    expect((await saved()).levelSpeech, false);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).levelSpeech, true);
+    await finish(tester);
+  });
+
   testWidgets('a zoom is added, moved and applied', (tester) async {
     await openTool(tester, 'zoom');
     // The preview shows the whole picture while choosing the area.

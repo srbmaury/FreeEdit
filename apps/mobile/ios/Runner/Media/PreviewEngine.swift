@@ -88,6 +88,7 @@ final class PreviewEngine: NSObject {
   private func sameClips(_ a: EditPlan, _ b: EditPlan) -> Bool {
     a.clips == b.clips && a.narrations == b.narrations && a.width == b.width && a.height == b.height
       && a.fill == b.fill && a.hasVideo == b.hasVideo && a.hasAudio == b.hasAudio
+      && a.levelSpeech == b.levelSpeech && a.fadeInUs == b.fadeInUs && a.fadeOutUs == b.fadeOutUs
   }
 
   /// The texture never needs more pixels than a phone screen shows.

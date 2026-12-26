@@ -796,6 +796,11 @@ struct EditPlan: Hashable, CustomStringConvertible {
   var narrations: [PlanNarration]
   var marks: [PlanMark]
   var zooms: [PlanZoom]
+  /// Makes quiet speech in the clips louder and loud speech quieter.
+  var levelSpeech: Bool
+  /// How long all sound takes to appear and disappear.
+  var fadeInUs: Int64
+  var fadeOutUs: Int64
   var width: Int64
   var height: Int64
   var fill: Bool
@@ -810,11 +815,14 @@ struct EditPlan: Hashable, CustomStringConvertible {
     let narrations = pigeonVar_list[2] as! [PlanNarration]
     let marks = pigeonVar_list[3] as! [PlanMark]
     let zooms = pigeonVar_list[4] as! [PlanZoom]
-    let width = pigeonVar_list[5] as! Int64
-    let height = pigeonVar_list[6] as! Int64
-    let fill = pigeonVar_list[7] as! Bool
-    let hasVideo = pigeonVar_list[8] as! Bool
-    let hasAudio = pigeonVar_list[9] as! Bool
+    let levelSpeech = pigeonVar_list[5] as! Bool
+    let fadeInUs = pigeonVar_list[6] as! Int64
+    let fadeOutUs = pigeonVar_list[7] as! Int64
+    let width = pigeonVar_list[8] as! Int64
+    let height = pigeonVar_list[9] as! Int64
+    let fill = pigeonVar_list[10] as! Bool
+    let hasVideo = pigeonVar_list[11] as! Bool
+    let hasAudio = pigeonVar_list[12] as! Bool
 
     return EditPlan(
       clips: clips,
@@ -822,6 +830,9 @@ struct EditPlan: Hashable, CustomStringConvertible {
       narrations: narrations,
       marks: marks,
       zooms: zooms,
+      levelSpeech: levelSpeech,
+      fadeInUs: fadeInUs,
+      fadeOutUs: fadeOutUs,
       width: width,
       height: height,
       fill: fill,
@@ -836,6 +847,9 @@ struct EditPlan: Hashable, CustomStringConvertible {
       narrations,
       marks,
       zooms,
+      levelSpeech,
+      fadeInUs,
+      fadeOutUs,
       width,
       height,
       fill,
@@ -847,7 +861,7 @@ struct EditPlan: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MediaApiPigeonInternal.deepEquals(lhs.clips, rhs.clips) && MediaApiPigeonInternal.deepEquals(lhs.texts, rhs.texts) && MediaApiPigeonInternal.deepEquals(lhs.narrations, rhs.narrations) && MediaApiPigeonInternal.deepEquals(lhs.marks, rhs.marks) && MediaApiPigeonInternal.deepEquals(lhs.zooms, rhs.zooms) && MediaApiPigeonInternal.deepEquals(lhs.width, rhs.width) && MediaApiPigeonInternal.deepEquals(lhs.height, rhs.height) && MediaApiPigeonInternal.deepEquals(lhs.fill, rhs.fill) && MediaApiPigeonInternal.deepEquals(lhs.hasVideo, rhs.hasVideo) && MediaApiPigeonInternal.deepEquals(lhs.hasAudio, rhs.hasAudio)
+    return MediaApiPigeonInternal.deepEquals(lhs.clips, rhs.clips) && MediaApiPigeonInternal.deepEquals(lhs.texts, rhs.texts) && MediaApiPigeonInternal.deepEquals(lhs.narrations, rhs.narrations) && MediaApiPigeonInternal.deepEquals(lhs.marks, rhs.marks) && MediaApiPigeonInternal.deepEquals(lhs.zooms, rhs.zooms) && MediaApiPigeonInternal.deepEquals(lhs.levelSpeech, rhs.levelSpeech) && MediaApiPigeonInternal.deepEquals(lhs.fadeInUs, rhs.fadeInUs) && MediaApiPigeonInternal.deepEquals(lhs.fadeOutUs, rhs.fadeOutUs) && MediaApiPigeonInternal.deepEquals(lhs.width, rhs.width) && MediaApiPigeonInternal.deepEquals(lhs.height, rhs.height) && MediaApiPigeonInternal.deepEquals(lhs.fill, rhs.fill) && MediaApiPigeonInternal.deepEquals(lhs.hasVideo, rhs.hasVideo) && MediaApiPigeonInternal.deepEquals(lhs.hasAudio, rhs.hasAudio)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -857,6 +871,9 @@ struct EditPlan: Hashable, CustomStringConvertible {
     MediaApiPigeonInternal.deepHash(value: narrations, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: marks, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: zooms, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: levelSpeech, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: fadeInUs, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: fadeOutUs, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: width, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: height, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: fill, hasher: &hasher)
@@ -865,7 +882,7 @@ struct EditPlan: Hashable, CustomStringConvertible {
   }
 
   public var description: String {
-    return "EditPlan(clips: \(String(describing: clips)), texts: \(String(describing: texts)), narrations: \(String(describing: narrations)), marks: \(String(describing: marks)), zooms: \(String(describing: zooms)), width: \(String(describing: width)), height: \(String(describing: height)), fill: \(String(describing: fill)), hasVideo: \(String(describing: hasVideo)), hasAudio: \(String(describing: hasAudio)))"
+    return "EditPlan(clips: \(String(describing: clips)), texts: \(String(describing: texts)), narrations: \(String(describing: narrations)), marks: \(String(describing: marks)), zooms: \(String(describing: zooms)), levelSpeech: \(String(describing: levelSpeech)), fadeInUs: \(String(describing: fadeInUs)), fadeOutUs: \(String(describing: fadeOutUs)), width: \(String(describing: width)), height: \(String(describing: height)), fill: \(String(describing: fill)), hasVideo: \(String(describing: hasVideo)), hasAudio: \(String(describing: hasAudio)))"
   }
 }
 

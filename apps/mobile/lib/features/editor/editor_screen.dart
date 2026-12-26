@@ -351,6 +351,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       ),
       Tool.speed => SpeedPanel(id, onClose: _close),
       Tool.volume => VolumePanel(id, onClose: _close),
+      Tool.sound => SoundPanel(id, onClose: _close),
       Tool.noise => NoisePanel(id, onClose: _close),
       Tool.filters => FilterPanel(id, onClose: _close),
       Tool.text => TextPanel(
@@ -441,6 +442,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             ),
             tool(Tool.volume, enabled: audio),
             tool(Tool.noise, enabled: audio, label: 'Noise'),
+            tool(Tool.sound, enabled: state.doc.hasAudio, label: 'Fades'),
             tool(Tool.text, enabled: video),
             tool(Tool.narration),
             tool(Tool.hide, enabled: video),

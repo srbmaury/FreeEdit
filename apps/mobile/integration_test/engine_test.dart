@@ -210,6 +210,61 @@ void main() {
     expect(await level(NoiseRemoval.natural, speed: 2), lessThan(before - 10));
   });
 
+  testWidgets('fades the sound and evens out speech', (_) async {
+    final doc = await open(['voice.m4a']);
+    Future<List<double>> levels(EditDoc edit) async {
+      final e = await export(edit, audioOnly: true);
+      expectDone(e, edit);
+      return host.loudness(e.outputUri!, kLoudnessWindowUs);
+    }
+
+    double at(List<double> db, int us) => db[us ~/ kLoudnessWindowUs];
+    final plain = await levels(doc);
+    // The fades go on through a cut, and through speech at another speed.
+    final faded = await levels(
+      doc
+          .splitAt(1 * s)
+          .updateClip(1, (c) => c.copyWith(speed: 2))
+          .copyWith(fadeInUs: 1500000, fadeOutUs: 1000000),
+    );
+    final normal = at(plain, 2 * s);
+    expect(at(faded, 750000), closeTo(normal - 6, 1.5));
+    expect(at(faded, 1250000), closeTo(normal - 1.6, 1.5));
+    expect(at(faded, 1700000), closeTo(normal, 1.5));
+    expect(at(faded, 2500000), closeTo(normal - 6, 1.5));
+
+    // Quiet and loud speech end up closer together, and nothing clips.
+    Future<double> level(double volume) async {
+      final quiet = await export(
+        doc.updateClip(0, (c) => c.copyWith(volume: volume)),
+        audioOnly: true,
+      );
+      final p = await host.probe(quiet.outputUri!);
+      final source = MediaSource(
+        id: id(),
+        uri: quiet.outputUri!,
+        name: 'level',
+        durationUs: p.durationUs,
+        width: 0,
+        height: 0,
+        hasVideo: false,
+        hasAudio: true,
+        sizeBytes: p.sizeBytes,
+      );
+      return at(
+        await levels(
+          const EditDoc().addMedia([source], id).copyWith(levelSpeech: true),
+        ),
+        2 * s,
+      );
+    }
+
+    // The sample has peaks at -18 dB.
+    final quiet = await level(.5), loud = await level(2);
+    expect(quiet, closeTo(normal - 6 + 6, 1.5));
+    expect(loud - quiet, closeTo(8, 1.5));
+  });
+
   final stills = <(String, int), String>{};
 
   /// A picture of exactly the frame at [timeUs]. Android makes thumbnails from

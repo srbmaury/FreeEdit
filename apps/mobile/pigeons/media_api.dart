@@ -199,6 +199,9 @@ class EditPlan {
     required this.narrations,
     required this.marks,
     required this.zooms,
+    required this.levelSpeech,
+    required this.fadeInUs,
+    required this.fadeOutUs,
     required this.width,
     required this.height,
     required this.fill,
@@ -210,6 +213,13 @@ class EditPlan {
   List<PlanNarration> narrations;
   List<PlanMark> marks;
   List<PlanZoom> zooms;
+
+  /// Makes quiet speech in the clips louder and loud speech quieter.
+  bool levelSpeech;
+
+  /// How long all sound takes to appear and disappear.
+  int fadeInUs;
+  int fadeOutUs;
   int width;
   int height;
   bool fill;

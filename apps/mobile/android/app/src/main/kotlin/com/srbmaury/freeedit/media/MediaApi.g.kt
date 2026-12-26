@@ -793,6 +793,11 @@ data class EditPlan (
   val narrations: List<PlanNarration>,
   val marks: List<PlanMark>,
   val zooms: List<PlanZoom>,
+  /** Makes quiet speech in the clips louder and loud speech quieter. */
+  val levelSpeech: Boolean,
+  /** How long all sound takes to appear and disappear. */
+  val fadeInUs: Long,
+  val fadeOutUs: Long,
   val width: Long,
   val height: Long,
   val fill: Boolean,
@@ -807,12 +812,15 @@ data class EditPlan (
       val narrations = pigeonVar_list[2] as List<PlanNarration>
       val marks = pigeonVar_list[3] as List<PlanMark>
       val zooms = pigeonVar_list[4] as List<PlanZoom>
-      val width = pigeonVar_list[5] as Long
-      val height = pigeonVar_list[6] as Long
-      val fill = pigeonVar_list[7] as Boolean
-      val hasVideo = pigeonVar_list[8] as Boolean
-      val hasAudio = pigeonVar_list[9] as Boolean
-      return EditPlan(clips, texts, narrations, marks, zooms, width, height, fill, hasVideo, hasAudio)
+      val levelSpeech = pigeonVar_list[5] as Boolean
+      val fadeInUs = pigeonVar_list[6] as Long
+      val fadeOutUs = pigeonVar_list[7] as Long
+      val width = pigeonVar_list[8] as Long
+      val height = pigeonVar_list[9] as Long
+      val fill = pigeonVar_list[10] as Boolean
+      val hasVideo = pigeonVar_list[11] as Boolean
+      val hasAudio = pigeonVar_list[12] as Boolean
+      return EditPlan(clips, texts, narrations, marks, zooms, levelSpeech, fadeInUs, fadeOutUs, width, height, fill, hasVideo, hasAudio)
     }
   }
   fun toList(): List<Any?> {
@@ -822,6 +830,9 @@ data class EditPlan (
       narrations,
       marks,
       zooms,
+      levelSpeech,
+      fadeInUs,
+      fadeOutUs,
       width,
       height,
       fill,
@@ -837,7 +848,7 @@ data class EditPlan (
       return true
     }
     val other = other as EditPlan
-    return MediaApiPigeonUtils.deepEquals(this.clips, other.clips) && MediaApiPigeonUtils.deepEquals(this.texts, other.texts) && MediaApiPigeonUtils.deepEquals(this.narrations, other.narrations) && MediaApiPigeonUtils.deepEquals(this.marks, other.marks) && MediaApiPigeonUtils.deepEquals(this.zooms, other.zooms) && MediaApiPigeonUtils.deepEquals(this.width, other.width) && MediaApiPigeonUtils.deepEquals(this.height, other.height) && MediaApiPigeonUtils.deepEquals(this.fill, other.fill) && MediaApiPigeonUtils.deepEquals(this.hasVideo, other.hasVideo) && MediaApiPigeonUtils.deepEquals(this.hasAudio, other.hasAudio)
+    return MediaApiPigeonUtils.deepEquals(this.clips, other.clips) && MediaApiPigeonUtils.deepEquals(this.texts, other.texts) && MediaApiPigeonUtils.deepEquals(this.narrations, other.narrations) && MediaApiPigeonUtils.deepEquals(this.marks, other.marks) && MediaApiPigeonUtils.deepEquals(this.zooms, other.zooms) && MediaApiPigeonUtils.deepEquals(this.levelSpeech, other.levelSpeech) && MediaApiPigeonUtils.deepEquals(this.fadeInUs, other.fadeInUs) && MediaApiPigeonUtils.deepEquals(this.fadeOutUs, other.fadeOutUs) && MediaApiPigeonUtils.deepEquals(this.width, other.width) && MediaApiPigeonUtils.deepEquals(this.height, other.height) && MediaApiPigeonUtils.deepEquals(this.fill, other.fill) && MediaApiPigeonUtils.deepEquals(this.hasVideo, other.hasVideo) && MediaApiPigeonUtils.deepEquals(this.hasAudio, other.hasAudio)
   }
 
   override fun hashCode(): Int {
@@ -847,6 +858,9 @@ data class EditPlan (
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.narrations)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.marks)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.zooms)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.levelSpeech)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.fadeInUs)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.fadeOutUs)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.width)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.height)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.fill)
@@ -855,7 +869,7 @@ data class EditPlan (
     return result
   }
   override fun toString(): String {
-    return "EditPlan(clips=$clips, texts=$texts, narrations=$narrations, marks=$marks, zooms=$zooms, width=$width, height=$height, fill=$fill, hasVideo=$hasVideo, hasAudio=$hasAudio)"
+    return "EditPlan(clips=$clips, texts=$texts, narrations=$narrations, marks=$marks, zooms=$zooms, levelSpeech=$levelSpeech, fadeInUs=$fadeInUs, fadeOutUs=$fadeOutUs, width=$width, height=$height, fill=$fill, hasVideo=$hasVideo, hasAudio=$hasAudio)"
   }
 }
 

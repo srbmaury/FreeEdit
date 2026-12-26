@@ -32,7 +32,10 @@ enum PlanBuilder {
     var fps = 0.0
     var start: Int64 = 0
     var on = 0
-    let noisy = Double(plan.clips.filter { $0.hasAudio && $0.noiseKept != nil }.count)
+    let ends = SoundEnds(
+      fadeInUs: plan.fadeInUs, fadeOutUs: plan.fadeOutUs,
+      totalUs: plan.clips.reduce(0) { $0 + $1.lengthUs - $1.fadeUs })
+    let noisy = Double(plan.clips.filter { $0.hasAudio && ($0.noiseKept != nil || plan.levelSpeech) }.count)
     var cleaned = 0.0
 
     for (i, clip) in plan.clips.enumerated() {
@@ -53,9 +56,9 @@ enum PlanBuilder {
       if clip.hasAudio && plan.hasAudio {
         var source = asset
         var range = (clip.inUs, clip.outUs)
-        if let keep = clip.noiseKept {
+        if clip.noiseKept != nil || plan.levelSpeech {
           let done = cleaned
-          source = try await NoiseRemover.clean(clip.uri, inUs: clip.inUs, outUs: clip.outUs, keep: keep) {
+          source = try await NoiseRemover.clean(clip.uri, inUs: clip.inUs, outUs: clip.outUs, keep: clip.noiseKept, level: plan.levelSpeech) {
             progress((done + $0) / noisy)
           }
           cleaned += 1
@@ -64,7 +67,7 @@ enum PlanBuilder {
         if let track = source.tracks(withMediaType: .audio).first {
           try sounds[on].add(track, inUs: range.0, outUs: range.1, startUs: start, lengthUs: length)
           sounds[on].volume(
-            clip.volume, startUs: start, endUs: start + length, fadeIn: clip.fadeUs, fadeOut: fadeOut)
+            clip.volume, startUs: start, endUs: start + length, fadeIn: clip.fadeUs, fadeOut: fadeOut, ends)
         }
       }
       start += length
@@ -85,7 +88,7 @@ enum PlanBuilder {
       try lane.add(track, inUs: 0, outUs: n.durationUs, startUs: n.startUs, lengthUs: n.durationUs)
       // Cut off by the end of the project.
       let cut = n.durationUs < n.sourceDurationUs ? min(50_000, n.durationUs) : 0
-      lane.volume(n.volume, startUs: n.startUs, endUs: n.startUs + n.durationUs, fadeIn: 0, fadeOut: cut)
+      lane.volume(n.volume, startUs: n.startUs, endUs: n.startUs + n.durationUs, fadeIn: 0, fadeOut: cut, ends)
     }
 
     let mix = AVMutableAudioMix()
@@ -174,19 +177,42 @@ enum PlanBuilder {
       return track.trackID
     }
 
-    func volume(_ value: Double, startUs: Int64, endUs: Int64, fadeIn: Int64, fadeOut: Int64) {
-      let v = Float(value)
-      if fadeIn > 0 {
-        parameters?.setVolumeRamp(
-          fromStartVolume: 0, toEndVolume: v, timeRange: CMTimeRange(startUs: startUs, endUs: startUs + fadeIn))
-      } else {
-        parameters?.setVolume(v, at: CMTime(microseconds: startUs))
+    func volume(
+      _ value: Double, startUs: Int64, endUs: Int64, fadeIn: Int64, fadeOut: Int64, _ ends: SoundEnds
+    ) {
+      func volume(_ us: Int64) -> Float {
+        let appeared = fadeIn > 0 ? Double(us - startUs) / Double(fadeIn) : 1
+        let left = fadeOut > 0 ? Double(endUs - us) / Double(fadeOut) : 1
+        return Float(value * min(max(min(appeared, left), 0), 1) * ends.volume(us))
       }
-      if fadeOut > 0 {
-        parameters?.setVolumeRamp(
-          fromStartVolume: v, toEndVolume: 0, timeRange: CMTimeRange(startUs: endUs - fadeOut, endUs: endUs))
+      // The volume moves in a straight line between these, except where two fades meet.
+      let corners = Set([
+        startUs, startUs + fadeIn, endUs - fadeOut, endUs, ends.fadeInUs, ends.totalUs - ends.fadeOutUs,
+      ]).filter { $0 >= startUs && $0 <= endUs }.sorted()
+      for (from, to) in zip(corners, corners.dropFirst()) {
+        if volume(from) == volume(to), volume((from + to) / 2) == volume(from) {
+          parameters?.setVolume(volume(from), at: CMTime(microseconds: from))
+          continue
+        }
+        let steps: Int64 = to - from > 80_000 ? 8 : 1
+        for i in 0..<steps {
+          let a = from + (to - from) * i / steps, b = from + (to - from) * (i + 1) / steps
+          parameters?.setVolumeRamp(
+            fromStartVolume: volume(a), toEndVolume: volume(b), timeRange: CMTimeRange(startUs: a, endUs: b))
+        }
       }
     }
+  }
+}
+
+/// How all sound appears at the start and disappears at the end of the project.
+private struct SoundEnds {
+  let fadeInUs: Int64, fadeOutUs: Int64, totalUs: Int64
+
+  func volume(_ us: Int64) -> Double {
+    let appeared = fadeInUs > 0 ? Double(us) / Double(fadeInUs) : 1
+    let left = fadeOutUs > 0 ? Double(totalUs - us) / Double(fadeOutUs) : 1
+    return min(max(min(appeared, left), 0), 1)
   }
 }
 

@@ -327,6 +327,57 @@ class _VolumePanelState extends ConsumerState<VolumePanel> with _Editing {
   }
 }
 
+class SoundPanel extends _Panel {
+  const SoundPanel(super.projectId, {super.key, required super.onClose});
+  @override
+  ConsumerState<SoundPanel> createState() => _SoundPanelState();
+}
+
+class _SoundPanelState extends ConsumerState<SoundPanel> with _Editing {
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final doc = s.shown;
+    String seconds(double v) =>
+        v == 0 ? 'Off' : '${(v / 1000000).toStringAsFixed(1)} s';
+    return ToolPanel(
+      title: 'Level & fades',
+      hint: 'These change the sound of the whole project.',
+      onClose: widget.onClose,
+      onApply: s.draft == null ? null : editor.applyDraft,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Even out speech'),
+          subtitle: const Text(
+            'Makes quiet voices louder and loud ones quieter.',
+          ),
+          value: doc.levelSpeech,
+          onChanged: (v) => editor.tryOut(doc.copyWith(levelSpeech: v)),
+        ),
+        LabeledSlider(
+          label: 'Fade in',
+          value: doc.fadeInUs.toDouble(),
+          min: 0,
+          max: kMaxSoundFadeUs.toDouble(),
+          divisions: 50,
+          format: seconds,
+          onChanged: (v) => editor.tryOut(doc.copyWith(fadeInUs: v.round())),
+        ),
+        LabeledSlider(
+          label: 'Fade out',
+          value: doc.fadeOutUs.toDouble(),
+          min: 0,
+          max: kMaxSoundFadeUs.toDouble(),
+          divisions: 50,
+          format: seconds,
+          onChanged: (v) => editor.tryOut(doc.copyWith(fadeOutUs: v.round())),
+        ),
+      ],
+    );
+  }
+}
+
 class NoisePanel extends _Panel {
   const NoisePanel(super.projectId, {super.key, required super.onClose});
   @override

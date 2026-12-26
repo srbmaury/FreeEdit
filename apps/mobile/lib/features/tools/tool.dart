@@ -44,6 +44,12 @@ enum Tool {
     Icons.volume_up_outlined,
     'Audio',
   ),
+  sound(
+    'Level & fades',
+    'Even out speech, fade in and out',
+    Icons.multitrack_audio,
+    'Audio',
+  ),
   extractAudio(
     'Extract audio',
     'Save only the sound',

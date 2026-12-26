@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "../../../android/app/src/main/cpp/denoiser.h"
+#include "../../../android/app/src/main/cpp/leveler.h"
 
 void HideArea(uint8_t *pixels, size_t stride, int left, int top, int right, int bottom,
               int columns, int rows, HideStyle style) {
@@ -124,6 +125,21 @@ using freeedit::kHop;
   if (_same) {
     for (size_t i = 0; i < kHop * n; i++) out[i] = out[i - i % n];
   }
+}
+
+@end
+
+@implementation SpeechLeveler {
+  std::unique_ptr<freeedit::Leveler> _leveler;
+}
+
+- (instancetype)initWithRate:(NSInteger)rate channels:(NSInteger)channels {
+  if ((self = [super init])) _leveler = std::make_unique<freeedit::Leveler>(int(rate), int(channels));
+  return self;
+}
+
+- (void)process:(int16_t *)samples frames:(NSInteger)frames {
+  _leveler->process(samples, size_t(frames));
 }
 
 @end
