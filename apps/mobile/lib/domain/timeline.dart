@@ -144,6 +144,8 @@ extension Timeline on EditDoc {
       y: (top + bottom) / 2,
       w: right - left,
       h: bottom - top,
+      moveX: mark.w > 0 ? mark.moveX * (right - left) / mark.w : 0,
+      moveY: mark.h > 0 ? mark.moveY * (bottom - top) / mark.h : 0,
     );
   }
 

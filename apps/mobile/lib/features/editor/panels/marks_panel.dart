@@ -1,9 +1,15 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/providers.dart';
 import '../../../design/theme.dart';
 import '../../../design/widgets.dart';
+import '../../../domain/icons.dart';
 import '../../../domain/project.dart';
+import '../../../services/media/media_engine.dart';
 import '../editor_controller.dart';
 import 'clip_panels.dart';
 import 'panel.dart';
@@ -22,10 +28,21 @@ class MarkEdit {
   void dispose() {
     _disposed = true;
     active.dispose();
+    drawing.dispose();
   }
 
   /// Set by the open tool. Sizes are fractions of the canvas.
   void Function(double dx, double dy, {required bool resize})? onDrag;
+
+  /// The drawing being edited, which the preview shows instead of the engine.
+  final drawing = ValueNotifier<Mark?>(null);
+
+  /// Set by the drawing tool. Places are fractions of the canvas.
+  void Function(Offset at, {required bool start})? onDraw;
+
+  void showDrawing(Mark? mark) {
+    if (!_disposed) drawing.value = mark;
+  }
 }
 
 final markEditProvider = Provider.autoDispose.family<MarkEdit, String>((
@@ -71,13 +88,16 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
   late final EditDoc _doc = ref.read(editorProvider(widget.projectId)).doc;
   late List<Mark> _marks = [
     for (final m in _doc.marks)
-      if (m.kind.hides == widget.hides) m,
+      if (_mine(m)) m,
   ];
   String? _id;
   bool _changed = false;
 
   /// Unlike [_changed], false for the mark that a new tool starts with.
   bool _touched = false;
+
+  bool _mine(Mark m) =>
+      m.kind.hides == widget.hides && m.kind != MarkKind.drawing;
 
   Mark? get _mark => _marks.where((m) => m.id == _id).firstOrNull;
 
@@ -131,7 +151,7 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
   EditDoc get _result => _doc.copyWith(
     marks: [
       for (final m in _doc.marks)
-        if (m.kind.hides != widget.hides) m,
+        if (!_mine(m)) m,
       ..._marks,
     ],
   );
@@ -191,6 +211,53 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
     _show();
   }
 
+  Future<void> _setKind(MarkKind kind) async {
+    final m = _mark!;
+    final canvas = _doc.canvas;
+    final short = math.min(canvas.width, canvas.height);
+    // Round things start round.
+    Mark sized(double w, double h) =>
+        m.kind == kind ? m : m.copyWith(kind: kind, w: w, h: h);
+    if (kind == MarkKind.image) return _pickImage();
+    _set(
+      switch (kind) {
+        MarkKind.icon || MarkKind.click => sized(
+          .2 * short / canvas.width,
+          .2 * short / canvas.height,
+        ),
+        MarkKind.callout => sized(
+          math.min(.9, .6 * short / canvas.width),
+          .2 * short / canvas.height,
+        ).copyWith(text: m.text.isEmpty ? 'Tap here' : null),
+        MarkKind.highlight => m.copyWith(
+          kind: kind,
+          color: m.kind == kind ? null : 0xFFFACC15,
+        ),
+        _ => m.copyWith(kind: kind),
+      }.copyWith(
+        motion: kind == MarkKind.spotlight && m.motion != MarkMotion.none
+            ? MarkMotion.fade
+            : null,
+      ),
+    );
+  }
+
+  Future<void> _pickImage() async {
+    final host = ref.read(mediaProvider).host;
+    final m = _mark!;
+    try {
+      final file = (await host.pick(PickKind.image, false)).firstOrNull;
+      if (file == null || !mounted || _mark?.id != m.id) return;
+      final canvas = _doc.canvas;
+      final w = (file.width ?? 1) / canvas.width;
+      final h = (file.height ?? 1) / canvas.height;
+      final k = .35 / math.max(w, h);
+      _set(m.copyWith(kind: MarkKind.image, uri: file.uri, w: w * k, h: h * k));
+    } on PlatformException catch (e) {
+      if (mounted) showMessage(context, MediaEngine.errorText(e));
+    }
+  }
+
   void _delete() {
     setState(() {
       _marks = [
@@ -248,17 +315,11 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
             label: widget.hides ? 'Cover with' : 'Type',
             options: {
               for (final k in MarkKind.values)
-                if (k.hides == widget.hides) k: k.label,
+                if (k.hides == widget.hides && k != MarkKind.drawing)
+                  k: k.label,
             },
             value: mark.kind,
-            onChanged: (k) => _set(
-              mark.copyWith(
-                kind: k,
-                color: k == MarkKind.highlight && mark.kind != k
-                    ? 0xFFFACC15
-                    : null,
-              ),
-            ),
+            onChanged: _setKind,
           ),
           if (widget.hides)
             Text(
@@ -280,7 +341,31 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
               value: (mark.left, mark.down),
               onChanged: (v) => _set(mark.copyWith(left: v.$1, down: v.$2)),
             ),
-          if (!widget.hides && mark.kind != MarkKind.spotlight)
+          if (mark.kind == MarkKind.icon)
+            ChoiceRow(
+              label: 'Icon',
+              options: kIcons,
+              value: mark.icon,
+              onChanged: (v) => _set(mark.copyWith(icon: v)),
+            ),
+          if (mark.kind == MarkKind.callout)
+            TextFormField(
+              key: ValueKey('text ${mark.id}'),
+              initialValue: mark.text,
+              maxLength: 120,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(labelText: 'Text'),
+              onChanged: (v) => _set(_mark!.copyWith(text: v)),
+            ),
+          if (mark.kind == MarkKind.image)
+            OutlinedButton.icon(
+              onPressed: _pickImage,
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('Choose another picture'),
+            ),
+          if (!widget.hides &&
+              mark.kind != MarkKind.spotlight &&
+              mark.kind != MarkKind.image)
             ChoiceRow(
               label: 'Color',
               options: kMarkColors,
@@ -303,42 +388,13 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
             format: (v) => '${(v * 100).round()}%',
             onChanged: (v) => _set(mark.copyWith(h: v)),
           ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Show for the whole video'),
-            value: mark.startUs == 0 && mark.endUs >= total,
-            onChanged: (v) {
-              final at = _editor.preview.value.positionUs.clamp(
-                0,
-                total > 1000000 ? total - 1000000 : 0,
-              );
-              _set(
-                v
-                    ? mark.copyWith(startUs: 0, endUs: total)
-                    : mark.copyWith(
-                        startUs: at,
-                        endUs: (at + 3000000).clamp(1, total),
-                      ),
-              );
-            },
+          if (!widget.hides) MarkMotionControls(mark: mark, onChanged: _set),
+          MarkTimes(
+            mark: mark,
+            totalUs: total,
+            now: () => _editor.preview.value.positionUs,
+            onChanged: _set,
           ),
-          if (mark.startUs != 0 || mark.endUs < total) ...[
-            TimeField(
-              key: ValueKey('from ${mark.id}'),
-              label: 'Appears',
-              valueUs: mark.startUs,
-              onChanged: (v) =>
-                  _set(mark.copyWith(startUs: v.clamp(0, mark.endUs - 100000))),
-            ),
-            TimeField(
-              key: ValueKey('to ${mark.id}'),
-              label: 'Disappears',
-              valueUs: mark.endUs,
-              onChanged: (v) => _set(
-                mark.copyWith(endUs: v.clamp(mark.startUs + 100000, total)),
-              ),
-            ),
-          ],
         ],
         if (widget.hides && _marks.length >= kMaxHidden)
           Text(
@@ -364,6 +420,126 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
             icon: const Icon(Icons.delete_outline),
             label: Text('Delete ${noun.toLowerCase()}'),
           ),
+      ],
+    );
+  }
+}
+
+/// When a mark is shown.
+class MarkTimes extends StatelessWidget {
+  const MarkTimes({
+    super.key,
+    required this.mark,
+    required this.totalUs,
+    required this.now,
+    required this.onChanged,
+  });
+  final Mark mark;
+  final int totalUs;
+  final int Function() now;
+  final ValueChanged<Mark> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = totalUs;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Show for the whole video'),
+          value: mark.startUs == 0 && mark.endUs >= total,
+          onChanged: (v) {
+            final at = now().clamp(0, total > 1000000 ? total - 1000000 : 0);
+            onChanged(
+              v
+                  ? mark.copyWith(startUs: 0, endUs: total)
+                  : mark.copyWith(
+                      startUs: at,
+                      endUs: (at + 3000000).clamp(1, total),
+                    ),
+            );
+          },
+        ),
+        if (mark.startUs != 0 || mark.endUs < total) ...[
+          TimeField(
+            key: ValueKey('from ${mark.id}'),
+            label: 'Appears',
+            valueUs: mark.startUs,
+            onChanged: (v) => onChanged(
+              mark.copyWith(startUs: v.clamp(0, mark.endUs - 100000)),
+            ),
+          ),
+          TimeField(
+            key: ValueKey('to ${mark.id}'),
+            label: 'Disappears',
+            valueUs: mark.endUs,
+            onChanged: (v) => onChanged(
+              mark.copyWith(endUs: v.clamp(mark.startUs + 100000, total)),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// How a mark appears and moves.
+class MarkMotionControls extends StatelessWidget {
+  const MarkMotionControls({
+    super.key,
+    required this.mark,
+    required this.onChanged,
+  });
+  final Mark mark;
+  final ValueChanged<Mark> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    String share(double v) => '${(v * 100).round()}%';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        ChoiceRow(
+          label: 'Animation',
+          options: {
+            for (final m in MarkMotion.values)
+              // The dark part around a spotlight can't move.
+              if (mark.kind != MarkKind.spotlight ||
+                  m == MarkMotion.none ||
+                  m == MarkMotion.fade)
+                m: m.label,
+          },
+          value: mark.motion,
+          onChanged: (m) => onChanged(
+            mark.copyWith(
+              motion: m,
+              moveX: m == MarkMotion.move && mark.moveX == 0 && mark.moveY == 0
+                  ? .2
+                  : null,
+            ),
+          ),
+        ),
+        if (mark.motion == MarkMotion.move) ...[
+          LabeledSlider(
+            label: 'Move right (left if negative)',
+            value: mark.moveX.clamp(-1, 1),
+            min: -1,
+            max: 1,
+            format: share,
+            onChanged: (v) => onChanged(mark.copyWith(moveX: v)),
+          ),
+          LabeledSlider(
+            label: 'Move down (up if negative)',
+            value: mark.moveY.clamp(-1, 1),
+            min: -1,
+            max: 1,
+            format: share,
+            onChanged: (v) => onChanged(mark.copyWith(moveY: v)),
+          ),
+        ],
       ],
     );
   }

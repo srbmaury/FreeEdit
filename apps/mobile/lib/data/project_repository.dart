@@ -152,20 +152,23 @@ class ProjectRepository {
     ];
   }
 
-  static Iterable<String> _uris(EditDoc doc) => doc.sources
-      .map((s) => s.uri)
-      .followedBy(doc.narrations.map((n) => n.uri));
+  static Iterable<String> _uris(EditDoc doc) =>
+      doc.sources.map((s) => s.uri).followedBy(_made(doc));
 
-  /// Narration every project uses, or null if a project can't be read.
-  Future<List<String>?> narrationUris() async {
+  static Iterable<String> _made(EditDoc doc) => doc.narrations
+      .map((n) => n.uri)
+      .followedBy(
+        doc.marks.where((m) => m.kind == MarkKind.image).map((m) => m.uri),
+      );
+
+  /// Narration and pictures every project uses, or null if a project can't be
+  /// read.
+  Future<List<String>?> extraUris() async {
     final docs = [
       for (final r in await _db.select(_db.projects).get()) _tryDecode(r.doc),
     ];
     if (docs.contains(null)) return null;
-    return [
-      for (final d in docs)
-        for (final n in d!.narrations) n.uri,
-    ];
+    return [for (final d in docs) ..._made(d!)];
   }
 
   Future<Map<String, String>> settings() async => {

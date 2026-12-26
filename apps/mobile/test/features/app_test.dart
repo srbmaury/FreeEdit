@@ -13,6 +13,7 @@ import 'package:freeedit/data/project_repository.dart';
 import 'package:freeedit/domain/project.dart';
 import 'package:freeedit/features/export/export_screen.dart';
 import 'package:freeedit/features/editor/editor_controller.dart';
+import 'package:freeedit/features/editor/panels/draw_panel.dart';
 import 'package:freeedit/features/editor/panels/marks_panel.dart';
 import 'package:freeedit/domain/timeline.dart';
 import 'package:freeedit/features/export/export_controller.dart';
@@ -114,7 +115,7 @@ class FakeHost extends MediaHost {
   @override
   Future<void> openVoiceSettings() async {}
   @override
-  Future<void> keepNarrations(List<String> uris) async => kept = uris;
+  Future<void> keepExtras(List<String> uris) async => kept = uris;
   @override
   Future<void> startExport(ExportRequest r) async => export = r;
   @override
@@ -658,6 +659,7 @@ void main() {
   ) async {
     await openTool(tester, 'sound');
     await tester.tap(find.text('Even out speech'));
+    await tester.pumpAndSettle();
     await tester.drag(find.byType(Slider).first, const Offset(300, 0));
     await tester.pumpAndSettle();
     expect(host.plan!.levelSpeech, true);
@@ -666,6 +668,68 @@ void main() {
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
     expect((await saved()).levelSpeech, true);
+    await finish(tester);
+  });
+
+  testWidgets('a line is drawn, highlighted and removed', (tester) async {
+    await openTool(tester, 'draw');
+    final board = tester.getRect(find.byType(DrawingBoard));
+    await tester.dragFrom(board.center, const Offset(60, 20));
+    await tester.pumpAndSettle();
+    // The app shows the open drawing, not the engine.
+    expect(host.plan!.marks, isEmpty);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Highlighter'));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(board.center, const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    expect((await saved()).marks, isEmpty);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    final drawing = (await saved()).marks.single;
+    final [pen, marker] = drawing.strokes;
+    expect(pen.points.take(2), [closeTo(.5, .01), closeTo(.5, .01)]);
+    expect(pen.points.length, greaterThan(2));
+    expect(marker.width, closeTo(pen.width * 4, 1e-9));
+    expect(marker.color >> 24, 0x66);
+    expect(host.plan!.marks.single.strokes, hasLength(2));
+
+    await tester.tap(find.text('Drawing'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Remove last line'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove last line'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).marks.single.strokes, hasLength(1));
+    await finish(tester);
+  });
+
+  testWidgets('a logo and a callout are added', (tester) async {
+    await openTool(tester, 'annotate');
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    host.picked = [
+      PickedFile(uri: 'file:///logo.png', name: 'l', width: 200, height: 100),
+    ];
+    await tap(find.widgetWithText(ChoiceChip, 'Image'));
+    var mark = host.plan!.marks.single;
+    expect((mark.kind, mark.uri), ('image', 'file:///logo.png'));
+    // The picture keeps its shape on a 16:9 canvas.
+    expect(mark.w * 1920 / (mark.h * 1080), closeTo(2, 1e-9));
+    await tap(find.widgetWithText(ChoiceChip, 'Callout'));
+    await tester.enterText(find.byType(TextFormField).first, 'Look');
+    await tester.pumpAndSettle();
+    await tap(find.widgetWithText(ChoiceChip, 'Fade'));
+    mark = host.plan!.marks.single;
+    expect((mark.kind, mark.text, mark.fades), ('callout', 'Look', true));
+    await tap(find.text('Apply'));
+    expect((await saved()).marks.single.text, 'Look');
     await finish(tester);
   });
 

@@ -39,6 +39,9 @@ class MediaPickers(activity: ComponentActivity) {
                     .build()
                 if (multiple) many.launch(request) else one.launch(request)
             }
+            PickKind.IMAGE -> one.launch(
+                PickVisualMediaRequest.Builder().setMediaType(PickVisualMedia.ImageOnly).build()
+            )
             PickKind.AUDIO -> arrayOf("audio/*").let { if (multiple) documents.launch(it) else document.launch(it) }
             // Few file managers know the subtitle type, so the content is checked after opening.
             PickKind.SUBTITLES -> document.launch(arrayOf("application/x-subrip", "text/*", "application/octet-stream"))

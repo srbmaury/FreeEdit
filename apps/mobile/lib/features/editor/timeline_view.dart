@@ -39,7 +39,8 @@ class TimelineView extends ConsumerStatefulWidget {
   bool get _texts => _shows(const {Tool.text, Tool.subtitles});
   bool get _narrations => _shows(const {Tool.narration});
   bool get _zooms => _shows(const {Tool.zoom});
-  bool _marks(bool hides) => _shows({hides ? Tool.hide : Tool.annotate});
+  bool _marks(bool hides) =>
+      _shows(hides ? const {Tool.hide} : const {Tool.annotate, Tool.draw});
   final ValueChanged<TextItem?> onText;
 
   /// Called with the clip after the join that was tapped.

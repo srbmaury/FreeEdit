@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 final class MediaPickers: NSObject {
   /// As many as Android allows at a time.
   private static let limit = 20
+  nonisolated static let picture = "picture-"
   private var picked: (([PHPickerResult]) -> Void)?
   private var opened: (([URL]) -> Void)?
 
@@ -23,6 +24,7 @@ final class MediaPickers: NSObject {
       throw mediaError("picker", "The file picker could not open. Please try again.")
     }
     if kind == .video { return try await videos(from: top, multiple: multiple) }
+    if kind == .image { return try await picture(from: top) }
     let types: [UTType] =
       kind == .audio ? [.audio] : [UTType(filenameExtension: "srt"), .plainText].compactMap { $0 }
     let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
@@ -66,6 +68,36 @@ final class MediaPickers: NSObject {
       throw error
     }
     return files
+  }
+
+  /// Saves an upright copy that is no larger than a video can use.
+  private func picture(from top: UIViewController) async throws -> [PickedFile] {
+    var settings = PHPickerConfiguration()
+    settings.filter = .images
+    let picker = PHPickerViewController(configuration: settings)
+    picker.delegate = self
+    picker.presentationController?.delegate = self
+    let results = await withCheckedContinuation { done in
+      picked = { done.resume(returning: $0) }
+      top.present(picker, animated: true)
+    }
+    guard let provider = results.first?.itemProvider else { return [] }
+    let file = try await withCheckedThrowingContinuation { (done: CheckedContinuation<PickedFile, Error>) in
+      provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
+        done.resume(
+          with: Result {
+            guard let url, let image = Pictures.decode(url), let data = UIImage(cgImage: image).pngData() else {
+              throw mediaError("unreadable", "This picture can’t be opened. Try a PNG or JPEG file.")
+            }
+            let name = "\(MediaPickers.picture)\(UUID().uuidString).png"
+            try data.write(to: Folder.media.create().appendingPathComponent(name), options: .atomic)
+            return PickedFile(
+              uri: Folder.media.uri(name), name: provider.suggestedName ?? name, width: Int64(image.width),
+              height: Int64(image.height))
+          })
+      }
+    }
+    return [file]
   }
 
   private static func copy(_ provider: NSItemProvider) async throws -> PickedFile {

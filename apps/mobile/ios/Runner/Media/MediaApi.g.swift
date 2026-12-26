@@ -192,6 +192,7 @@ enum PickKind: Int, CaseIterable {
   case video = 0
   case audio = 1
   case subtitles = 2
+  case image = 3
 }
 
 enum ExportPhase: Int, CaseIterable {
@@ -206,39 +207,50 @@ enum ExportPhase: Int, CaseIterable {
 struct PickedFile: Hashable, CustomStringConvertible {
   var uri: String
   var name: String
+  /// Only for pictures.
+  var width: Int64? = nil
+  var height: Int64? = nil
 
 
   // swift-format-ignore: AlwaysUseLowerCamelCase
   static func fromList(_ pigeonVar_list: [Any?]) -> PickedFile? {
     let uri = pigeonVar_list[0] as! String
     let name = pigeonVar_list[1] as! String
+    let width: Int64? = nilOrValue(pigeonVar_list[2])
+    let height: Int64? = nilOrValue(pigeonVar_list[3])
 
     return PickedFile(
       uri: uri,
-      name: name
+      name: name,
+      width: width,
+      height: height
     )
   }
   func toList() -> [Any?] {
     return [
       uri,
       name,
+      width,
+      height,
     ]
   }
   static func == (lhs: PickedFile, rhs: PickedFile) -> Bool {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MediaApiPigeonInternal.deepEquals(lhs.uri, rhs.uri) && MediaApiPigeonInternal.deepEquals(lhs.name, rhs.name)
+    return MediaApiPigeonInternal.deepEquals(lhs.uri, rhs.uri) && MediaApiPigeonInternal.deepEquals(lhs.name, rhs.name) && MediaApiPigeonInternal.deepEquals(lhs.width, rhs.width) && MediaApiPigeonInternal.deepEquals(lhs.height, rhs.height)
   }
 
   func hash(into hasher: inout Hasher) {
     hasher.combine("PickedFile")
     MediaApiPigeonInternal.deepHash(value: uri, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: name, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: width, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: height, hasher: &hasher)
   }
 
   public var description: String {
-    return "PickedFile(uri: \(String(describing: uri)), name: \(String(describing: name)))"
+    return "PickedFile(uri: \(String(describing: uri)), name: \(String(describing: name)), width: \(String(describing: width)), height: \(String(describing: height)))"
   }
 }
 
@@ -492,7 +504,54 @@ struct PlanText: Hashable, CustomStringConvertible {
 
 /// An area to hide, or a shape drawn on the picture. Sizes are fractions of the
 /// canvas, and [x] and [y] are its centre.
+/// A line through [points], x and y in turn, in fractions of the mark's box.
 ///
+/// Generated class from Pigeon that represents data sent in messages.
+struct PlanStroke: Hashable, CustomStringConvertible {
+  var points: FlutterStandardTypedData
+  /// A fraction of the box's width.
+  var width: Double
+  var color: Int64
+
+
+  // swift-format-ignore: AlwaysUseLowerCamelCase
+  static func fromList(_ pigeonVar_list: [Any?]) -> PlanStroke? {
+    let points = pigeonVar_list[0] as! FlutterStandardTypedData
+    let width = pigeonVar_list[1] as! Double
+    let color = pigeonVar_list[2] as! Int64
+
+    return PlanStroke(
+      points: points,
+      width: width,
+      color: color
+    )
+  }
+  func toList() -> [Any?] {
+    return [
+      points,
+      width,
+      color,
+    ]
+  }
+  static func == (lhs: PlanStroke, rhs: PlanStroke) -> Bool {
+    if Swift.type(of: lhs) != Swift.type(of: rhs) {
+      return false
+    }
+    return MediaApiPigeonInternal.deepEquals(lhs.points, rhs.points) && MediaApiPigeonInternal.deepEquals(lhs.width, rhs.width) && MediaApiPigeonInternal.deepEquals(lhs.color, rhs.color)
+  }
+
+  func hash(into hasher: inout Hasher) {
+    hasher.combine("PlanStroke")
+    MediaApiPigeonInternal.deepHash(value: points, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: width, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: color, hasher: &hasher)
+  }
+
+  public var description: String {
+    return "PlanStroke(points: \(String(describing: points)), width: \(String(describing: width)), color: \(String(describing: color)))"
+  }
+}
+
 /// Generated class from Pigeon that represents data sent in messages.
 struct PlanMark: Hashable, CustomStringConvertible {
   var kind: String
@@ -504,6 +563,19 @@ struct PlanMark: Hashable, CustomStringConvertible {
   /// Where an arrow points. It points right and up otherwise.
   var left: Bool
   var down: Bool
+  var text: String
+  var uri: String
+  /// The color of text on top of [color].
+  var ink: Int64
+  var strokes: [PlanStroke]
+  /// Whether it fades in and out over [easeUs].
+  var fades: Bool
+  /// How far to the side it is before it appears and after it disappears.
+  var slideX: Double
+  /// How far it has moved at the end. All in fractions of the canvas.
+  var moveX: Double
+  var moveY: Double
+  var easeUs: Int64
   var startUs: Int64
   var endUs: Int64
 
@@ -518,8 +590,17 @@ struct PlanMark: Hashable, CustomStringConvertible {
     let color = pigeonVar_list[5] as! Int64
     let left = pigeonVar_list[6] as! Bool
     let down = pigeonVar_list[7] as! Bool
-    let startUs = pigeonVar_list[8] as! Int64
-    let endUs = pigeonVar_list[9] as! Int64
+    let text = pigeonVar_list[8] as! String
+    let uri = pigeonVar_list[9] as! String
+    let ink = pigeonVar_list[10] as! Int64
+    let strokes = pigeonVar_list[11] as! [PlanStroke]
+    let fades = pigeonVar_list[12] as! Bool
+    let slideX = pigeonVar_list[13] as! Double
+    let moveX = pigeonVar_list[14] as! Double
+    let moveY = pigeonVar_list[15] as! Double
+    let easeUs = pigeonVar_list[16] as! Int64
+    let startUs = pigeonVar_list[17] as! Int64
+    let endUs = pigeonVar_list[18] as! Int64
 
     return PlanMark(
       kind: kind,
@@ -530,6 +611,15 @@ struct PlanMark: Hashable, CustomStringConvertible {
       color: color,
       left: left,
       down: down,
+      text: text,
+      uri: uri,
+      ink: ink,
+      strokes: strokes,
+      fades: fades,
+      slideX: slideX,
+      moveX: moveX,
+      moveY: moveY,
+      easeUs: easeUs,
       startUs: startUs,
       endUs: endUs
     )
@@ -544,6 +634,15 @@ struct PlanMark: Hashable, CustomStringConvertible {
       color,
       left,
       down,
+      text,
+      uri,
+      ink,
+      strokes,
+      fades,
+      slideX,
+      moveX,
+      moveY,
+      easeUs,
       startUs,
       endUs,
     ]
@@ -552,7 +651,7 @@ struct PlanMark: Hashable, CustomStringConvertible {
     if Swift.type(of: lhs) != Swift.type(of: rhs) {
       return false
     }
-    return MediaApiPigeonInternal.deepEquals(lhs.kind, rhs.kind) && MediaApiPigeonInternal.deepEquals(lhs.x, rhs.x) && MediaApiPigeonInternal.deepEquals(lhs.y, rhs.y) && MediaApiPigeonInternal.deepEquals(lhs.w, rhs.w) && MediaApiPigeonInternal.deepEquals(lhs.h, rhs.h) && MediaApiPigeonInternal.deepEquals(lhs.color, rhs.color) && MediaApiPigeonInternal.deepEquals(lhs.left, rhs.left) && MediaApiPigeonInternal.deepEquals(lhs.down, rhs.down) && MediaApiPigeonInternal.deepEquals(lhs.startUs, rhs.startUs) && MediaApiPigeonInternal.deepEquals(lhs.endUs, rhs.endUs)
+    return MediaApiPigeonInternal.deepEquals(lhs.kind, rhs.kind) && MediaApiPigeonInternal.deepEquals(lhs.x, rhs.x) && MediaApiPigeonInternal.deepEquals(lhs.y, rhs.y) && MediaApiPigeonInternal.deepEquals(lhs.w, rhs.w) && MediaApiPigeonInternal.deepEquals(lhs.h, rhs.h) && MediaApiPigeonInternal.deepEquals(lhs.color, rhs.color) && MediaApiPigeonInternal.deepEquals(lhs.left, rhs.left) && MediaApiPigeonInternal.deepEquals(lhs.down, rhs.down) && MediaApiPigeonInternal.deepEquals(lhs.text, rhs.text) && MediaApiPigeonInternal.deepEquals(lhs.uri, rhs.uri) && MediaApiPigeonInternal.deepEquals(lhs.ink, rhs.ink) && MediaApiPigeonInternal.deepEquals(lhs.strokes, rhs.strokes) && MediaApiPigeonInternal.deepEquals(lhs.fades, rhs.fades) && MediaApiPigeonInternal.deepEquals(lhs.slideX, rhs.slideX) && MediaApiPigeonInternal.deepEquals(lhs.moveX, rhs.moveX) && MediaApiPigeonInternal.deepEquals(lhs.moveY, rhs.moveY) && MediaApiPigeonInternal.deepEquals(lhs.easeUs, rhs.easeUs) && MediaApiPigeonInternal.deepEquals(lhs.startUs, rhs.startUs) && MediaApiPigeonInternal.deepEquals(lhs.endUs, rhs.endUs)
   }
 
   func hash(into hasher: inout Hasher) {
@@ -565,12 +664,21 @@ struct PlanMark: Hashable, CustomStringConvertible {
     MediaApiPigeonInternal.deepHash(value: color, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: left, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: down, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: text, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: uri, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: ink, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: strokes, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: fades, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: slideX, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: moveX, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: moveY, hasher: &hasher)
+    MediaApiPigeonInternal.deepHash(value: easeUs, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: startUs, hasher: &hasher)
     MediaApiPigeonInternal.deepHash(value: endUs, hasher: &hasher)
   }
 
   public var description: String {
-    return "PlanMark(kind: \(String(describing: kind)), x: \(String(describing: x)), y: \(String(describing: y)), w: \(String(describing: w)), h: \(String(describing: h)), color: \(String(describing: color)), left: \(String(describing: left)), down: \(String(describing: down)), startUs: \(String(describing: startUs)), endUs: \(String(describing: endUs)))"
+    return "PlanMark(kind: \(String(describing: kind)), x: \(String(describing: x)), y: \(String(describing: y)), w: \(String(describing: w)), h: \(String(describing: h)), color: \(String(describing: color)), left: \(String(describing: left)), down: \(String(describing: down)), text: \(String(describing: text)), uri: \(String(describing: uri)), ink: \(String(describing: ink)), strokes: \(String(describing: strokes)), fades: \(String(describing: fades)), slideX: \(String(describing: slideX)), moveX: \(String(describing: moveX)), moveY: \(String(describing: moveY)), easeUs: \(String(describing: easeUs)), startUs: \(String(describing: startUs)), endUs: \(String(describing: endUs)))"
   }
 }
 
@@ -1214,26 +1322,28 @@ private class MediaApiPigeonCodecReader: FlutterStandardReader {
     case 134:
       return PlanText.fromList(self.readValue() as! [Any?])
     case 135:
-      return PlanMark.fromList(self.readValue() as! [Any?])
+      return PlanStroke.fromList(self.readValue() as! [Any?])
     case 136:
-      return PlanZoom.fromList(self.readValue() as! [Any?])
+      return PlanMark.fromList(self.readValue() as! [Any?])
     case 137:
-      return PlanNarration.fromList(self.readValue() as! [Any?])
+      return PlanZoom.fromList(self.readValue() as! [Any?])
     case 138:
-      return SpeechVoice.fromList(self.readValue() as! [Any?])
+      return PlanNarration.fromList(self.readValue() as! [Any?])
     case 139:
-      return SpeechResult.fromList(self.readValue() as! [Any?])
+      return SpeechVoice.fromList(self.readValue() as! [Any?])
     case 140:
-      return EditPlan.fromList(self.readValue() as! [Any?])
+      return SpeechResult.fromList(self.readValue() as! [Any?])
     case 141:
-      return ExportRequest.fromList(self.readValue() as! [Any?])
+      return EditPlan.fromList(self.readValue() as! [Any?])
     case 142:
-      return ExportEvent.fromList(self.readValue() as! [Any?])
+      return ExportRequest.fromList(self.readValue() as! [Any?])
     case 143:
-      return ExportStatus.fromList(self.readValue() as! [Any?])
+      return ExportEvent.fromList(self.readValue() as! [Any?])
     case 144:
-      return PreviewTextures.fromList(self.readValue() as! [Any?])
+      return ExportStatus.fromList(self.readValue() as! [Any?])
     case 145:
+      return PreviewTextures.fromList(self.readValue() as! [Any?])
+    case 146:
       return PreviewState.fromList(self.readValue() as! [Any?])
     default:
       return super.readValue(ofType: type)
@@ -1261,38 +1371,41 @@ private class MediaApiPigeonCodecWriter: FlutterStandardWriter {
     } else if let value = value as? PlanText {
       super.writeByte(134)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanMark {
+    } else if let value = value as? PlanStroke {
       super.writeByte(135)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanZoom {
+    } else if let value = value as? PlanMark {
       super.writeByte(136)
       super.writeValue(value.toList())
-    } else if let value = value as? PlanNarration {
+    } else if let value = value as? PlanZoom {
       super.writeByte(137)
       super.writeValue(value.toList())
-    } else if let value = value as? SpeechVoice {
+    } else if let value = value as? PlanNarration {
       super.writeByte(138)
       super.writeValue(value.toList())
-    } else if let value = value as? SpeechResult {
+    } else if let value = value as? SpeechVoice {
       super.writeByte(139)
       super.writeValue(value.toList())
-    } else if let value = value as? EditPlan {
+    } else if let value = value as? SpeechResult {
       super.writeByte(140)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportRequest {
+    } else if let value = value as? EditPlan {
       super.writeByte(141)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportEvent {
+    } else if let value = value as? ExportRequest {
       super.writeByte(142)
       super.writeValue(value.toList())
-    } else if let value = value as? ExportStatus {
+    } else if let value = value as? ExportEvent {
       super.writeByte(143)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewTextures {
+    } else if let value = value as? ExportStatus {
       super.writeByte(144)
       super.writeValue(value.toList())
-    } else if let value = value as? PreviewState {
+    } else if let value = value as? PreviewTextures {
       super.writeByte(145)
+      super.writeValue(value.toList())
+    } else if let value = value as? PreviewState {
+      super.writeByte(146)
       super.writeValue(value.toList())
     } else {
       super.writeValue(value)
@@ -1338,8 +1451,8 @@ protocol MediaHost {
   func openVoiceSettings() throws
   /// Saves a copy of speech where the user can find it. Returns the copy.
   func saveSpeech(uri: String, fileName: String) async throws -> String
-  /// Deletes older narration that no project uses any more.
-  func keepNarrations(uris: [String]) throws
+  /// Deletes older narration and pictures that no project uses any more.
+  func keepExtras(uris: [String]) throws
   func startExport(request: ExportRequest) throws
   func cancelExport(jobId: String) throws
   /// The running export, or a finished one that wasn't cleared. An export
@@ -1632,21 +1745,21 @@ class MediaHostSetup {
     } else {
       saveSpeechChannel.setMessageHandler(nil)
     }
-    /// Deletes older narration that no project uses any more.
-    let keepNarrationsChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.keepNarrations\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    /// Deletes older narration and pictures that no project uses any more.
+    let keepExtrasChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.keepExtras\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {
-      keepNarrationsChannel.setMessageHandler { message, reply in
+      keepExtrasChannel.setMessageHandler { message, reply in
         let args = message as! [Any?]
         let urisArg = args[0] as! [String]
         do {
-          try api.keepNarrations(uris: urisArg)
+          try api.keepExtras(uris: urisArg)
           reply(wrapResult(nil))
         } catch {
           reply(wrapError(error))
         }
       }
     } else {
-      keepNarrationsChannel.setMessageHandler(nil)
+      keepExtrasChannel.setMessageHandler(nil)
     }
     let startExportChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.startExport\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

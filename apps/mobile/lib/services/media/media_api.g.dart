@@ -111,19 +111,24 @@ int _deepHash(Object? value) {
   return value.hashCode;
 }
 
-enum PickKind { video, audio, subtitles }
+enum PickKind { video, audio, subtitles, image }
 
 enum ExportPhase { encoding, saving, done, failed, cancelled }
 
 class PickedFile {
-  PickedFile({required this.uri, required this.name});
+  PickedFile({required this.uri, required this.name, this.width, this.height});
 
   String uri;
 
   String name;
 
+  /// Only for pictures.
+  int? width;
+
+  int? height;
+
   List<Object?> _toList() {
-    return <Object?>[uri, name];
+    return <Object?>[uri, name, width, height];
   }
 
   Object encode() {
@@ -132,7 +137,12 @@ class PickedFile {
 
   static PickedFile decode(Object result) {
     result as List<Object?>;
-    return PickedFile(uri: result[0]! as String, name: result[1]! as String);
+    return PickedFile(
+      uri: result[0]! as String,
+      name: result[1]! as String,
+      width: result[2] as int?,
+      height: result[3] as int?,
+    );
   }
 
   @override
@@ -144,7 +154,10 @@ class PickedFile {
     if (identical(this, other)) {
       return true;
     }
-    return _deepEquals(uri, other.uri) && _deepEquals(name, other.name);
+    return _deepEquals(uri, other.uri) &&
+        _deepEquals(name, other.name) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(height, other.height);
   }
 
   @override
@@ -153,7 +166,7 @@ class PickedFile {
 
   @override
   String toString() {
-    return 'PickedFile(uri: $uri, name: $name)';
+    return 'PickedFile(uri: $uri, name: $name, width: $width, height: $height)';
   }
 }
 
@@ -458,6 +471,58 @@ class PlanText {
 
 /// An area to hide, or a shape drawn on the picture. Sizes are fractions of the
 /// canvas, and [x] and [y] are its centre.
+/// A line through [points], x and y in turn, in fractions of the mark's box.
+class PlanStroke {
+  PlanStroke({required this.points, required this.width, required this.color});
+
+  Float64List points;
+
+  /// A fraction of the box's width.
+  double width;
+
+  int color;
+
+  List<Object?> _toList() {
+    return <Object?>[points, width, color];
+  }
+
+  Object encode() {
+    return _toList();
+  }
+
+  static PlanStroke decode(Object result) {
+    result as List<Object?>;
+    return PlanStroke(
+      points: result[0]! as Float64List,
+      width: result[1]! as double,
+      color: result[2]! as int,
+    );
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  bool operator ==(Object other) {
+    if (other is! PlanStroke || other.runtimeType != runtimeType) {
+      return false;
+    }
+    if (identical(this, other)) {
+      return true;
+    }
+    return _deepEquals(points, other.points) &&
+        _deepEquals(width, other.width) &&
+        _deepEquals(color, other.color);
+  }
+
+  @override
+  // ignore: avoid_equals_and_hash_code_on_mutable_classes
+  int get hashCode => _deepHash(<Object?>[runtimeType, ..._toList()]);
+
+  @override
+  String toString() {
+    return 'PlanStroke(points: $points, width: $width, color: $color)';
+  }
+}
+
 class PlanMark {
   PlanMark({
     required this.kind,
@@ -468,6 +533,15 @@ class PlanMark {
     required this.color,
     required this.left,
     required this.down,
+    required this.text,
+    required this.uri,
+    required this.ink,
+    required this.strokes,
+    required this.fades,
+    required this.slideX,
+    required this.moveX,
+    required this.moveY,
+    required this.easeUs,
     required this.startUs,
     required this.endUs,
   });
@@ -489,12 +563,54 @@ class PlanMark {
 
   bool down;
 
+  String text;
+
+  String uri;
+
+  /// The color of text on top of [color].
+  int ink;
+
+  List<PlanStroke> strokes;
+
+  /// Whether it fades in and out over [easeUs].
+  bool fades;
+
+  /// How far to the side it is before it appears and after it disappears.
+  double slideX;
+
+  /// How far it has moved at the end. All in fractions of the canvas.
+  double moveX;
+
+  double moveY;
+
+  int easeUs;
+
   int startUs;
 
   int endUs;
 
   List<Object?> _toList() {
-    return <Object?>[kind, x, y, w, h, color, left, down, startUs, endUs];
+    return <Object?>[
+      kind,
+      x,
+      y,
+      w,
+      h,
+      color,
+      left,
+      down,
+      text,
+      uri,
+      ink,
+      strokes,
+      fades,
+      slideX,
+      moveX,
+      moveY,
+      easeUs,
+      startUs,
+      endUs,
+    ];
   }
 
   Object encode() {
@@ -512,8 +628,17 @@ class PlanMark {
       color: result[5]! as int,
       left: result[6]! as bool,
       down: result[7]! as bool,
-      startUs: result[8]! as int,
-      endUs: result[9]! as int,
+      text: result[8]! as String,
+      uri: result[9]! as String,
+      ink: result[10]! as int,
+      strokes: (result[11]! as List<Object?>).cast<PlanStroke>(),
+      fades: result[12]! as bool,
+      slideX: result[13]! as double,
+      moveX: result[14]! as double,
+      moveY: result[15]! as double,
+      easeUs: result[16]! as int,
+      startUs: result[17]! as int,
+      endUs: result[18]! as int,
     );
   }
 
@@ -534,6 +659,15 @@ class PlanMark {
         _deepEquals(color, other.color) &&
         _deepEquals(left, other.left) &&
         _deepEquals(down, other.down) &&
+        _deepEquals(text, other.text) &&
+        _deepEquals(uri, other.uri) &&
+        _deepEquals(ink, other.ink) &&
+        _deepEquals(strokes, other.strokes) &&
+        _deepEquals(fades, other.fades) &&
+        _deepEquals(slideX, other.slideX) &&
+        _deepEquals(moveX, other.moveX) &&
+        _deepEquals(moveY, other.moveY) &&
+        _deepEquals(easeUs, other.easeUs) &&
         _deepEquals(startUs, other.startUs) &&
         _deepEquals(endUs, other.endUs);
   }
@@ -544,7 +678,7 @@ class PlanMark {
 
   @override
   String toString() {
-    return 'PlanMark(kind: $kind, x: $x, y: $y, w: $w, h: $h, color: $color, left: $left, down: $down, startUs: $startUs, endUs: $endUs)';
+    return 'PlanMark(kind: $kind, x: $x, y: $y, w: $w, h: $h, color: $color, left: $left, down: $down, text: $text, uri: $uri, ink: $ink, strokes: $strokes, fades: $fades, slideX: $slideX, moveX: $moveX, moveY: $moveY, easeUs: $easeUs, startUs: $startUs, endUs: $endUs)';
   }
 }
 
@@ -1307,38 +1441,41 @@ class _PigeonCodec extends StandardMessageCodec {
     } else if (value is PlanText) {
       buffer.putUint8(134);
       writeValue(buffer, value.encode());
-    } else if (value is PlanMark) {
+    } else if (value is PlanStroke) {
       buffer.putUint8(135);
       writeValue(buffer, value.encode());
-    } else if (value is PlanZoom) {
+    } else if (value is PlanMark) {
       buffer.putUint8(136);
       writeValue(buffer, value.encode());
-    } else if (value is PlanNarration) {
+    } else if (value is PlanZoom) {
       buffer.putUint8(137);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechVoice) {
+    } else if (value is PlanNarration) {
       buffer.putUint8(138);
       writeValue(buffer, value.encode());
-    } else if (value is SpeechResult) {
+    } else if (value is SpeechVoice) {
       buffer.putUint8(139);
       writeValue(buffer, value.encode());
-    } else if (value is EditPlan) {
+    } else if (value is SpeechResult) {
       buffer.putUint8(140);
       writeValue(buffer, value.encode());
-    } else if (value is ExportRequest) {
+    } else if (value is EditPlan) {
       buffer.putUint8(141);
       writeValue(buffer, value.encode());
-    } else if (value is ExportEvent) {
+    } else if (value is ExportRequest) {
       buffer.putUint8(142);
       writeValue(buffer, value.encode());
-    } else if (value is ExportStatus) {
+    } else if (value is ExportEvent) {
       buffer.putUint8(143);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewTextures) {
+    } else if (value is ExportStatus) {
       buffer.putUint8(144);
       writeValue(buffer, value.encode());
-    } else if (value is PreviewState) {
+    } else if (value is PreviewTextures) {
       buffer.putUint8(145);
+      writeValue(buffer, value.encode());
+    } else if (value is PreviewState) {
+      buffer.putUint8(146);
       writeValue(buffer, value.encode());
     } else {
       super.writeValue(buffer, value);
@@ -1363,26 +1500,28 @@ class _PigeonCodec extends StandardMessageCodec {
       case 134:
         return PlanText.decode(readValue(buffer)!);
       case 135:
-        return PlanMark.decode(readValue(buffer)!);
+        return PlanStroke.decode(readValue(buffer)!);
       case 136:
-        return PlanZoom.decode(readValue(buffer)!);
+        return PlanMark.decode(readValue(buffer)!);
       case 137:
-        return PlanNarration.decode(readValue(buffer)!);
+        return PlanZoom.decode(readValue(buffer)!);
       case 138:
-        return SpeechVoice.decode(readValue(buffer)!);
+        return PlanNarration.decode(readValue(buffer)!);
       case 139:
-        return SpeechResult.decode(readValue(buffer)!);
+        return SpeechVoice.decode(readValue(buffer)!);
       case 140:
-        return EditPlan.decode(readValue(buffer)!);
+        return SpeechResult.decode(readValue(buffer)!);
       case 141:
-        return ExportRequest.decode(readValue(buffer)!);
+        return EditPlan.decode(readValue(buffer)!);
       case 142:
-        return ExportEvent.decode(readValue(buffer)!);
+        return ExportRequest.decode(readValue(buffer)!);
       case 143:
-        return ExportStatus.decode(readValue(buffer)!);
+        return ExportEvent.decode(readValue(buffer)!);
       case 144:
-        return PreviewTextures.decode(readValue(buffer)!);
+        return ExportStatus.decode(readValue(buffer)!);
       case 145:
+        return PreviewTextures.decode(readValue(buffer)!);
+      case 146:
         return PreviewState.decode(readValue(buffer)!);
       default:
         return super.readValueOfType(type, buffer);
@@ -1734,10 +1873,10 @@ class MediaHost {
     return pigeonVar_replyValue! as String;
   }
 
-  /// Deletes older narration that no project uses any more.
-  Future<void> keepNarrations(List<String> uris) async {
+  /// Deletes older narration and pictures that no project uses any more.
+  Future<void> keepExtras(List<String> uris) async {
     final pigeonVar_channelName =
-        'dev.flutter.pigeon.freeedit.MediaHost.keepNarrations$pigeonVar_messageChannelSuffix';
+        'dev.flutter.pigeon.freeedit.MediaHost.keepExtras$pigeonVar_messageChannelSuffix';
     final pigeonVar_channel = BasicMessageChannel<Object?>(
       pigeonVar_channelName,
       pigeonChannelCodec,

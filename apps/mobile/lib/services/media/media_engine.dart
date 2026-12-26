@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
 import '../../data/project_repository.dart';
+import '../../domain/icons.dart';
 import '../../domain/project.dart';
 import 'media_api.g.dart';
 
@@ -69,6 +71,12 @@ class MediaEngine implements MediaEvents {
       ? e.message
       : 'Something went wrong. Please try again.';
 
+  /// Black or white, whichever can be read on [color].
+  static int _ink(int color) {
+    final r = color >> 16 & 255, g = color >> 8 & 255, b = color & 255;
+    return .299 * r + .587 * g + .114 * b > 160 ? 0xFF171717 : 0xFFFFFFFF;
+  }
+
   static int _ease(Zoom z) => math.min(kZoomEaseUs, (z.endUs - z.startUs) ~/ 2);
 
   static EditPlan plan(EditDoc doc, {int shortSide = 1080}) {
@@ -113,6 +121,25 @@ class MediaEngine implements MediaEvents {
             color: m.color,
             left: m.left,
             down: m.down,
+            text: m.text,
+            uri: m.uri,
+            ink: _ink(m.color),
+            strokes: [
+              for (final s
+                  in m.kind == MarkKind.icon
+                      ? iconStrokes(m.icon, _ink(m.color))
+                      : m.strokes)
+                PlanStroke(
+                  points: Float64List.fromList(s.points),
+                  width: s.width,
+                  color: s.color,
+                ),
+            ],
+            fades: m.motion == MarkMotion.fade || m.motion == MarkMotion.slide,
+            slideX: m.motion == MarkMotion.slide ? -math.min(.15, m.w * .4) : 0,
+            moveX: m.motion == MarkMotion.move ? m.moveX : 0,
+            moveY: m.motion == MarkMotion.move ? m.moveY : 0,
+            easeUs: math.min(kMotionEaseUs, (m.endUs - m.startUs) ~/ 2),
             startUs: m.startUs,
             endUs: m.endUs,
           ),

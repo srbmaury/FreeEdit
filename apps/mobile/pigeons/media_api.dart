@@ -11,14 +11,18 @@ import 'package:pigeon/pigeon.dart';
     kotlinOptions: KotlinOptions(package: 'com.srbmaury.freeedit.media'),
   ),
 )
-enum PickKind { video, audio, subtitles }
+enum PickKind { video, audio, subtitles, image }
 
 enum ExportPhase { encoding, saving, done, failed, cancelled }
 
 class PickedFile {
-  PickedFile(this.uri, this.name);
+  PickedFile(this.uri, this.name, this.width, this.height);
   String uri;
   String name;
+
+  /// Only for pictures.
+  int? width;
+  int? height;
 }
 
 class ProbeResult {
@@ -106,6 +110,16 @@ class PlanText {
 
 /// An area to hide, or a shape drawn on the picture. Sizes are fractions of the
 /// canvas, and [x] and [y] are its centre.
+/// A line through [points], x and y in turn, in fractions of the mark's box.
+class PlanStroke {
+  PlanStroke(this.points, this.width, this.color);
+  Float64List points;
+
+  /// A fraction of the box's width.
+  double width;
+  int color;
+}
+
 class PlanMark {
   PlanMark({
     required this.kind,
@@ -116,6 +130,15 @@ class PlanMark {
     required this.color,
     required this.left,
     required this.down,
+    required this.text,
+    required this.uri,
+    required this.ink,
+    required this.strokes,
+    required this.fades,
+    required this.slideX,
+    required this.moveX,
+    required this.moveY,
+    required this.easeUs,
     required this.startUs,
     required this.endUs,
   });
@@ -129,6 +152,23 @@ class PlanMark {
   /// Where an arrow points. It points right and up otherwise.
   bool left;
   bool down;
+  String text;
+  String uri;
+
+  /// The color of text on top of [color].
+  int ink;
+  List<PlanStroke> strokes;
+
+  /// Whether it fades in and out over [easeUs].
+  bool fades;
+
+  /// How far to the side it is before it appears and after it disappears.
+  double slideX;
+
+  /// How far it has moved at the end. All in fractions of the canvas.
+  double moveX;
+  double moveY;
+  int easeUs;
   int startUs;
   int endUs;
 }
@@ -350,8 +390,8 @@ abstract class MediaHost {
   @async
   String saveSpeech(String uri, String fileName);
 
-  /// Deletes older narration that no project uses any more.
-  void keepNarrations(List<String> uris);
+  /// Deletes older narration and pictures that no project uses any more.
+  void keepExtras(List<String> uris);
 
   void startExport(ExportRequest request);
   void cancelExport(String jobId);

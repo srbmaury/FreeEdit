@@ -267,14 +267,23 @@ void main() {
 
   final stills = <(String, int), String>{};
 
-  /// A picture of exactly the frame at [timeUs]. Android makes thumbnails from
-  /// a keyframe near the time, on some phones a second off, so there the frame
-  /// is first made the start of a new clip.
-  Future<String> still(String uri, int timeUs, int height) async {
-    if (Platform.isIOS) {
-      return (await host.thumbnails(uri, [timeUs], height)).single;
-    }
-    final clip = stills[(uri, timeUs)] ??= await () async {
+  /// A picture of exactly the frame at [timeUs]. Phones make thumbnails from a
+  /// keyframe near the time, sometimes a second off, so the frame is first made
+  /// the start of a new clip.
+  Future<String> still(String exported, int timeUs, int height) async {
+    final clip = stills[(exported, timeUs)] ??= await () async {
+      var uri = exported;
+      const own = 'freeedit://exports/';
+      if (uri.startsWith(own)) {
+        // An iPhone keeps only the last export.
+        final copy = File('${_samples.path}/${uri.hashCode}.mp4');
+        if (!copy.existsSync()) {
+          final path = Uri.decodeComponent(uri.substring(own.length));
+          final app = Directory.systemTemp.parent.path;
+          File('$app/Library/Caches/exports/$path').copySync(copy.path);
+        }
+        uri = 'file://${copy.path}';
+      }
       final p = await host.probe(uri);
       final source = MediaSource(
         id: id(),
@@ -344,11 +353,11 @@ void main() {
     expect(doc.durationUs, 6 * s);
     final e = await export(doc);
     expectDone(e, doc, width: 640, height: 360);
+    final db = await host.loudness(e.outputUri!, kLoudnessWindowUs);
+    double level(double t) => db[(t * s) ~/ kLoudnessWindowUs];
     final colours = [
       for (final t in [1, 3, 5]) await colour(e.outputUri!, t * s),
     ];
-    final db = await host.loudness(e.outputUri!, kLoudnessWindowUs);
-    double level(double t) => db[(t * s) ~/ kLoudnessWindowUs];
     expect(colours.first.red, greaterThan(200));
     expect(colours.first.blue, lessThan(40));
     expect(colours[1].red, closeTo(127, 25));
@@ -648,6 +657,93 @@ void main() {
     expect(await blue(b.outputUri!, 2 * s, .8, .8), lessThan(40));
     expect(await blue(b.outputUri!, 2 * s, .1, .1), lessThan(40));
     expect(await blue(b.outputUri!, 3700000, .8, .8), greaterThan(200));
+  });
+
+  testWidgets('draws pictures, callouts, icons and lines that move', (_) async {
+    // The left half is red and the right half is see-through.
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder).drawRect(
+      const ui.Rect.fromLTWH(0, 0, 50, 100),
+      ui.Paint()..color = const ui.Color(0xFFFF0000),
+    );
+    final image = await recorder.endRecording().toImage(100, 100);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    final logo = File('${_samples.path}/logo.png')
+      ..writeAsBytesSync(png!.buffer.asUint8List());
+    final doc = await open(['blue.mp4']);
+    Mark mark(MarkKind kind, double x, double y) => Mark(
+      id: id(),
+      kind: kind,
+      startUs: 0,
+      endUs: 4 * s,
+      x: x,
+      y: y,
+      w: .2,
+      h: .3,
+      color: 0xFFFF0000,
+    );
+    Future<String> made(List<Mark> marks) async {
+      final edit = doc.copyWith(marks: marks);
+      final e = await export(edit);
+      expectDone(e, edit);
+      return e.outputUri!;
+    }
+
+    Future<int> red(String uri, int at, double x, double y) async =>
+        (await rgb(uri, at, x, y)).$1;
+    final still = await made([
+      mark(MarkKind.image, .2, .25).copyWith(uri: 'file://${logo.path}'),
+      mark(MarkKind.callout, .5, .25).copyWith(text: ' '),
+      mark(MarkKind.icon, .8, .25),
+      mark(MarkKind.click, .2, .75),
+      mark(MarkKind.drawing, .5, .75).copyWith(
+        strokes: const [
+          Stroke([0, .5, 1, .5], .2, 0xFFFF0000),
+        ],
+      ),
+    ]);
+    expect(await red(still, 1 * s, .16, .25), greaterThan(200));
+    expect(await red(still, 1 * s, .24, .25), lessThan(40));
+    expect(await red(still, 1 * s, .5, .22), greaterThan(200));
+    expect(await red(still, 1 * s, .8, .13), greaterThan(200));
+    expect(await red(still, 1 * s, .2, .75), greaterThan(200));
+    expect(await red(still, 1 * s, .22, .8), inInclusiveRange(20, 90));
+    expect(await red(still, 1 * s, .5, .75), greaterThan(200));
+    expect(await red(still, 1 * s, .5, .85), lessThan(40));
+
+    final moving = await made([
+      mark(
+        MarkKind.callout,
+        .2,
+        .3,
+      ).copyWith(text: ' ', motion: MarkMotion.move, moveX: .6, moveY: .4),
+      mark(
+        MarkKind.callout,
+        .8,
+        .2,
+      ).copyWith(text: ' ', motion: MarkMotion.fade, startUs: 1 * s),
+    ]);
+    expect(await red(moving, 0, .2, .28), greaterThan(200));
+    expect(await red(moving, 2 * s, .5, .48), greaterThan(200));
+    expect(await red(moving, 2 * s, .2, .28), lessThan(40));
+    expect(await red(moving, 1 * s + 166667, .8, .18), closeTo(122, 45));
+    expect(await red(moving, 2 * s, .8, .18), greaterThan(200));
+
+    // Two clips that blend show a moving shape in one place.
+    final both = fade(await open(['blue.mp4', 'blue.mp4']), 1, 1 * s);
+    final edit = both.copyWith(
+      marks: [
+        mark(MarkKind.callout, .2, .3).copyWith(
+          text: ' ',
+          motion: MarkMotion.move,
+          moveX: .6,
+          endUs: both.durationUs,
+        ),
+      ],
+    );
+    final e = await export(edit);
+    expectDone(e, edit);
+    await playToEnd(edit, [3 * s + 200000]);
   });
 
   testWidgets('saves only the sound', (_) async {

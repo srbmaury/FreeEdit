@@ -34,11 +34,11 @@ class _FreeEditAppState extends ConsumerState<FreeEditApp> {
     unawaited(ref.read(routerProvider).push('/export/$project'));
   }
 
-  /// Deletes narration left over from edits that were undone or replaced.
+  /// Deletes narration and pictures left over from edits that were undone or replaced.
   Future<void> _tidyUp() async {
     final host = ref.read(mediaProvider).host;
-    final used = await ref.read(projectsRepoProvider).narrationUris();
-    if (used != null) await host.keepNarrations(used);
+    final used = await ref.read(projectsRepoProvider).extraUris();
+    if (used != null) await host.keepExtras(used);
   }
 
   @override

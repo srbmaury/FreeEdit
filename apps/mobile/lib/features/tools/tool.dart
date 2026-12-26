@@ -19,10 +19,11 @@ enum Tool {
   hide('Hide', 'Blur or cover private details', Icons.blur_on, 'Video'),
   annotate(
     'Annotate',
-    'Arrows, boxes and spotlights',
+    'Arrows, icons, callouts and logos',
     Icons.near_me_outlined,
     'Video',
   ),
+  draw('Draw', 'Pen and highlighter', Icons.draw_outlined, 'Video'),
   filters('Filters', 'Warm, cool or mono', Icons.tune, 'Video'),
   compress('Compress', 'Make a smaller file', Icons.compress, 'Video'),
   noise(

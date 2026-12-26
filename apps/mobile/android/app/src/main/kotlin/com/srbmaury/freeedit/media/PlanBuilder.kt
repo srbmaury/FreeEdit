@@ -1,17 +1,7 @@
 package com.srbmaury.freeedit.media
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Path
-import android.graphics.RectF
-import android.graphics.Typeface
 import android.net.Uri
-import android.text.Layout
-import android.text.StaticLayout
-import android.text.TextPaint
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Effect
@@ -29,9 +19,7 @@ import androidx.media3.common.audio.SpeedProvider
 import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.Size
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Crop
-import androidx.media3.effect.OverlayEffect
 import androidx.media3.effect.Presentation
 import androidx.media3.effect.RgbMatrix
 import androidx.media3.effect.StaticOverlaySettings
@@ -39,13 +27,8 @@ import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
 import androidx.media3.transformer.EditedMediaItemSequence
 import androidx.media3.transformer.Effects
-import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.hypot
 import kotlin.math.min
-import kotlin.math.roundToInt
 import kotlin.math.roundToLong
-import kotlin.math.sin
 
 class ClipEnds(val composition: Composition, val fades: List<Fade>) {
     /** [offsetUs] is where this fade begins in [composition]. */
@@ -97,7 +80,7 @@ object PlanBuilder {
             )
         }
         val spoken = if (C.TRACK_TYPE_AUDIO in tracks) narrations(plan) else emptyList()
-        val overlays = if (video) overlays(plan.texts, plan.marks, plan.zooms) else emptyList()
+        val overlays = if (video) overlays(context, plan, plan.marks.filter { it.kind in MaskEffect.KINDS }) else emptyList()
         return Composition.Builder(sequences + spoken)
             .setEffects(Effects(emptyList(), overlays))
             .apply {
@@ -161,20 +144,23 @@ object PlanBuilder {
     /**
      * Hidden areas first, so shapes and text stay readable on top of them. Zooming
      * comes after both, so what is hidden stays hidden and shapes stay in place.
+     * [hidden] has the times of the frames; the rest has the project's.
      */
     private fun overlays(
-        texts: List<PlanText>,
-        marks: List<PlanMark>,
-        zooms: List<PlanZoom>,
+        context: Context,
+        plan: EditPlan,
+        hidden: List<PlanMark>,
         toProject: (Long) -> Long = { it },
     ): List<Effect> = buildList {
-        val (hidden, shapes) = marks.partition { it.kind in MaskEffect.KINDS }
+        val shapes = plan.marks.filter { it.kind !in MaskEffect.KINDS }
         if (hidden.isNotEmpty()) add(MaskEffect(hidden))
-        if (zooms.isNotEmpty()) {
-            if (shapes.isNotEmpty()) add(OverlayEffect(listOf(DrawingLayer(emptyList(), shapes))))
-            add(ZoomEffect(zooms, toProject))
-            if (texts.isNotEmpty()) add(OverlayEffect(listOf(DrawingLayer(texts, emptyList()))))
-        } else if (texts.isNotEmpty() || shapes.isNotEmpty()) add(OverlayEffect(listOf(DrawingLayer(texts, shapes))))
+        if (plan.zooms.isEmpty()) {
+            addAll(drawings(context, plan.texts, shapes, toProject))
+        } else {
+            addAll(drawings(context, emptyList(), shapes, toProject))
+            add(ZoomEffect(plan.zooms, toProject))
+            addAll(drawings(context, plan.texts, emptyList(), toProject))
+        }
     }
 
     /** Narration that overlaps needs a track each. */
@@ -216,8 +202,7 @@ object PlanBuilder {
         if (!plan.hasVideo || !plan.crossfades) return null
         val fades = mutableListOf<ClipEnds.Fade>()
         val items = mutableListOf<EditedMediaItem>()
-        val texts = mutableListOf<PlanText>()
-        val marks = mutableListOf<PlanMark>()
+        val hidden = mutableListOf<PlanMark>()
         var end = 0L
         var offset = 0L
         plan.clips.forEachIndexed { i, clip ->
@@ -227,27 +212,17 @@ object PlanBuilder {
             val start = end - fade
             val split = clip.outUs - (fade * clip.speed).roundToLong()
             items += item(context, clip.copy(inUs = split), plan, true, false, null)
-            plan.texts.filter { it.startUs < end && it.endUs > start }.mapTo(texts) {
-                it.copy(
-                    startUs = maxOf(it.startUs, start) - start + offset,
-                    endUs = minOf(it.endUs, end) - start + offset,
-                )
-            }
             // Masks cover the whole fade even if they only touch part of it.
-            plan.marks.filter { it.startUs < end + MaskEffect.MARGIN_US && it.endUs > start - MaskEffect.MARGIN_US }
-                .mapTo(marks) {
-                    val hides = it.kind in MaskEffect.KINDS
-                    it.copy(
-                        startUs = (if (hides) start else maxOf(it.startUs, start)) - start + offset,
-                        endUs = (if (hides) end else minOf(it.endUs, end)) - start + offset,
-                    )
-                }
+            plan.marks.filter {
+                it.kind in MaskEffect.KINDS &&
+                    it.startUs < end + MaskEffect.MARGIN_US && it.endUs > start - MaskEffect.MARGIN_US
+            }.mapTo(hidden) { it.copy(startUs = offset, endUs = offset + fade) }
             fades += ClipEnds.Fade(start, fade, offset)
             offset += fade
         }
         val sequence = EditedMediaItemSequence.Builder(setOf(C.TRACK_TYPE_VIDEO)).addItems(items).build()
         val composition = Composition.Builder(sequence)
-            .setEffects(Effects(emptyList(), overlays(texts, marks, plan.zooms, ClipEnds.projectTime(fades))))
+            .setEffects(Effects(emptyList(), overlays(context, plan, hidden, ClipEnds.projectTime(fades))))
             .setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
             .build()
         return ClipEnds(composition, fades)
@@ -430,141 +405,4 @@ object PlanBuilder {
 
     private fun diagonal(r: Float, g: Float, b: Float) =
         floatArrayOf(r, 0f, 0f, 0f, 0f, g, 0f, 0f, 0f, 0f, b, 0f, 0f, 0f, 0f, 1f)
-}
-
-/**
- * Draws every visible shape and text on one canvas-sized bitmap, so any number of them
- * needs a single GPU texture. It is redrawn only when the visible set changes.
- */
-@OptIn(UnstableApi::class)
-private class DrawingLayer(private val texts: List<PlanText>, private val shapes: List<PlanMark>) : BitmapOverlay() {
-    private var size = Size(1, 1)
-    private var shown: Pair<List<PlanMark>, List<PlanText>>? = null
-    private var bitmap: Bitmap? = null
-
-    override fun configure(videoSize: Size) {
-        super.configure(videoSize)
-        if (videoSize != size) {
-            size = videoSize
-            shown = null
-        }
-    }
-
-    override fun getBitmap(presentationTimeUs: Long): Bitmap {
-        fun now(startUs: Long, endUs: Long) = presentationTimeUs in startUs until endUs
-        val visible = shapes.filter { now(it.startUs, it.endUs) } to texts.filter { now(it.startUs, it.endUs) }
-        val current = bitmap
-        if (current != null && visible == shown) return current
-        // BitmapOverlay re-uploads when it receives a different bitmap.
-        val next = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(next)
-        // Spotlights darken what is around them, so they go under the other shapes.
-        visible.first.sortedBy { it.kind != "spotlight" }.forEach { draw(canvas, it) }
-        visible.second.forEach { draw(canvas, it) }
-        if (visible.first.isNotEmpty() || visible.second.isNotEmpty()) straighten(next)
-        bitmap = next
-        shown = visible
-        return next
-    }
-
-    /**
-     * Android multiplies colours by their opacity, and Media3 does it again when
-     * blending. Undoing the first keeps see-through colours from going dark.
-     */
-    private fun straighten(bitmap: Bitmap) {
-        val rows = min(64, bitmap.height)
-        val pixels = IntArray(bitmap.width * rows)
-        for (y in 0 until bitmap.height step rows) {
-            val count = min(rows, bitmap.height - y)
-            bitmap.isPremultiplied = true
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, count)
-            bitmap.isPremultiplied = false
-            bitmap.setPixels(pixels, 0, bitmap.width, 0, y, bitmap.width, count)
-        }
-    }
-
-    private fun draw(canvas: Canvas, m: PlanMark) {
-        val w = (m.w * size.width).toFloat()
-        val h = (m.h * size.height).toFloat()
-        val cx = (m.x * size.width).toFloat()
-        val cy = (m.y * size.height).toFloat()
-        val box = RectF(cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2)
-        val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = m.color.toInt()
-            style = Paint.Style.STROKE
-            strokeWidth = min(size.width, size.height) * .012f
-            strokeCap = Paint.Cap.ROUND
-            strokeJoin = Paint.Join.ROUND
-        }
-        when (m.kind) {
-            "box" -> canvas.drawRect(box, line)
-            "circle" -> canvas.drawOval(box, line)
-            "highlight" -> canvas.drawRect(box, Paint().apply {
-                color = m.color.toInt()
-                alpha = 90
-            })
-            "spotlight" -> canvas.drawPath(
-                Path().apply {
-                    fillType = Path.FillType.EVEN_ODD
-                    addRect(0f, 0f, size.width.toFloat(), size.height.toFloat(), Path.Direction.CW)
-                    addOval(box, Path.Direction.CW)
-                },
-                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(140, 0, 0, 0) },
-            )
-            "arrow" -> {
-                val sx = if (m.left) -1 else 1
-                val sy = if (m.down) 1 else -1
-                val tipX = cx + sx * w / 2
-                val tipY = cy + sy * h / 2
-                val tailX = cx - sx * w / 2
-                val tailY = cy - sy * h / 2
-                val length = hypot(tipX - tailX, tipY - tailY)
-                val head = min(length * .4f, line.strokeWidth * 5)
-                val angle = atan2(tipY - tailY, tipX - tailX)
-                val path = Path().apply {
-                    moveTo(tailX, tailY)
-                    lineTo(tipX, tipY)
-                    for (side in listOf(-1, 1)) {
-                        moveTo(tipX, tipY)
-                        lineTo(tipX - head * cos(angle + side * .55f), tipY - head * sin(angle + side * .55f))
-                    }
-                }
-                canvas.drawPath(path, line)
-            }
-            else -> error("Unknown shape ${m.kind}")
-        }
-    }
-
-    private fun draw(canvas: Canvas, item: PlanText) {
-        val short = min(size.width, size.height)
-        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = item.color.toInt()
-            textSize = (item.size * short).toFloat()
-            typeface = if (item.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            if (!item.background) setShadowLayer(textSize * .08f, 0f, textSize * .04f, 0xB0000000.toInt())
-        }
-        val maxWidth = (size.width * .9f).roundToInt().coerceAtLeast(1)
-        val measured = StaticLayout.Builder.obtain(item.text, 0, item.text.length, paint, maxWidth)
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
-            .build()
-        val textWidth = (0 until measured.lineCount).maxOf { measured.getLineWidth(it) }
-        val pad = paint.textSize * .35f
-        val halfW = textWidth / 2 + pad
-        val halfH = measured.height / 2f + pad / 2
-        // Keep the text on the canvas wherever its anchor is.
-        val cx = keep((item.x * size.width).toFloat(), halfW, size.width.toFloat())
-        val cy = keep((item.y * size.height).toFloat(), halfH, size.height.toFloat())
-        if (item.background) {
-            val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(178, 0, 0, 0) }
-            val r = paint.textSize * .15f
-            canvas.drawRoundRect(RectF(cx - halfW, cy - halfH, cx + halfW, cy + halfH), r, r, box)
-        }
-        canvas.save()
-        canvas.translate(cx - maxWidth / 2f, cy - measured.height / 2f)
-        measured.draw(canvas)
-        canvas.restore()
-    }
-
-    private fun keep(center: Float, half: Float, total: Float) =
-        if (half * 2 >= total) total / 2 else center.coerceIn(half, total - half)
 }

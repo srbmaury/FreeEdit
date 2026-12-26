@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:freeedit/domain/format.dart';
 import 'package:freeedit/domain/history.dart';
+import 'package:freeedit/domain/icons.dart';
 import 'package:freeedit/domain/project.dart';
 import 'package:freeedit/domain/silence.dart';
 import 'package:freeedit/domain/srt.dart';
@@ -355,6 +356,51 @@ void main() {
     final old = two().toJson()
       ..removeWhere((k, _) => k == 'fadeInUs' || k == 'levelSpeech');
     expect(EditDoc.fromJson(old).fadeInUs, 0);
+  });
+
+  test('graphics are saved and reach the engine', () {
+    const mark = Mark(
+      id: 'm',
+      kind: MarkKind.drawing,
+      startUs: 0,
+      endUs: 2 * s,
+      w: .5,
+      motion: MarkMotion.move,
+      moveX: .2,
+      strokes: [
+        Stroke([0, 0, .5, 1], .02, 0xFFFFFFFF),
+      ],
+    );
+    final doc = two().copyWith(
+      marks: [
+        mark,
+        const Mark(
+          id: 'i',
+          kind: MarkKind.icon,
+          startUs: 0,
+          endUs: s,
+          icon: 'star',
+          motion: MarkMotion.slide,
+        ),
+      ],
+    );
+    final saved = EditDoc.fromJson(
+      jsonDecode(jsonEncode(doc.toJson())) as Map<String, Object?>,
+    );
+    expect(saved.marks.first.strokes.single.points, [0, 0, .5, 1]);
+    expect(saved.marks.last.icon, 'star');
+    final plan = MediaEngine.plan(saved).marks;
+    expect((plan.first.moveX, plan.first.fades), (.2, false));
+    expect((plan.last.fades, plan.last.slideX), (true, -.15));
+    expect(plan.last.strokes.single.points.length, 22);
+    // A drawing keeps its place on the footage, and so does its movement.
+    final cropped = doc.withCrop(const Crop(.25, 0, .5, 1)).marks.first;
+    expect([cropped.w, cropped.moveX], [closeTo(1, 1e-9), closeTo(.4, 1e-9)]);
+    for (final name in kIcons.keys) {
+      for (final line in iconStrokes(name, 0)) {
+        expect(line.points, everyElement(inInclusiveRange(.1, .9)));
+      }
+    }
   });
 
   test('history is bounded and clears redo on a new edit', () {

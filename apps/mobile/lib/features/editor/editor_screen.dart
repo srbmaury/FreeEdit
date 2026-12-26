@@ -15,6 +15,7 @@ import '../projects/project_tile.dart';
 import '../tools/tool.dart';
 import 'editor_controller.dart';
 import 'panels/clip_panels.dart';
+import 'panels/draw_panel.dart';
 import 'panels/marks_panel.dart';
 import 'panels/narration_panel.dart';
 import 'panels/panel.dart';
@@ -85,7 +86,8 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     // These tools hold all captions or marks, so they move to another one.
     final stays =
         tool == _tool &&
-        (tool == Tool.subtitles || text == null && mark != null);
+        (tool == Tool.subtitles ||
+            text == null && mark != null && tool != Tool.draw);
     if (!stays) {
       if (_tool != null && !await _guard.mayLeave(context)) return;
       if (!mounted) return;
@@ -303,7 +305,14 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       tool: _tool,
       onText: (t) =>
           _open(t?.isCaption == true ? Tool.subtitles : Tool.text, text: t),
-      onMark: (m) => _open(m.kind.hides ? Tool.hide : Tool.annotate, mark: m),
+      onMark: (m) => _open(
+        m.kind.hides
+            ? Tool.hide
+            : m.kind == MarkKind.drawing
+            ? Tool.draw
+            : Tool.annotate,
+        mark: m,
+      ),
       onZoom: (z) => _open(Tool.zoom, zoom: z),
       onNarration: (n) => _open(Tool.narration, narration: n),
       onJoin: (index) {
@@ -372,6 +381,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         hides: tool == Tool.hide,
         item: _mark,
         opened: _opened,
+        onClose: _close,
+      ),
+      Tool.draw => DrawPanel(
+        id,
+        key: ValueKey(_opened),
+        item: _mark,
         onClose: _close,
       ),
       Tool.narration => NarrationPanel(
@@ -447,6 +462,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             tool(Tool.narration),
             tool(Tool.hide, enabled: video),
             tool(Tool.annotate, enabled: video),
+            tool(Tool.draw, enabled: video),
             tool(Tool.speed),
             tool(Tool.crop, enabled: video),
             tool(Tool.zoom, enabled: video),
@@ -506,6 +522,10 @@ class _Stage extends ConsumerWidget {
                         ),
                         MarkOutline(
                           edit: ref.watch(markEditProvider(projectId)),
+                        ),
+                        DrawingBoard(
+                          edit: ref.watch(markEditProvider(projectId)),
+                          editor: editor,
                         ),
                       ],
                     ),

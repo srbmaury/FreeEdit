@@ -359,13 +359,66 @@ enum MarkKind {
   box('Box'),
   circle('Circle'),
   highlight('Highlight'),
-  spotlight('Spotlight');
+  spotlight('Spotlight'),
+  icon('Icon'),
+  callout('Callout'),
+  click('Click ring'),
+  image('Image'),
+  drawing('Drawing');
 
   const MarkKind(this.label, {this.hides = false});
   final String label;
 
   /// Whether it covers private details rather than pointing something out.
   final bool hides;
+}
+
+/// How a shape appears, moves and disappears.
+enum MarkMotion {
+  none('None'),
+  fade('Fade'),
+  slide('Slide in'),
+  move('Move');
+
+  const MarkMotion(this.label);
+  final String label;
+}
+
+const int kMotionEaseUs = 350000;
+const int kMaxStrokes = 100;
+const int kMaxStrokePoints = 2000;
+
+/// A line drawn by hand. [points] holds x and y in turn, in fractions of the
+/// drawing's box, and [width] is a fraction of the box's width.
+class Stroke {
+  const Stroke(this.points, this.width, this.color);
+  final List<double> points;
+  final double width;
+  final int color;
+
+  static double _short(double v) => (v * 10000).roundToDouble() / 10000;
+
+  Map<String, Object?> toJson() => {
+    'points': [for (final p in points) _short(p)],
+    'width': width,
+    'color': color,
+  };
+
+  factory Stroke.fromJson(Map<String, Object?> j) {
+    final points = [
+      for (final p in j['points'] as List) _num(p, 'point', -1000, 1000),
+    ];
+    if (points.isEmpty ||
+        points.length.isOdd ||
+        points.length > kMaxStrokePoints * 2) {
+      throw const FormatException('Invalid line');
+    }
+    return Stroke(
+      points,
+      _num(j['width'], 'line width', 0, 1),
+      _int(j['color'], 'line color'),
+    );
+  }
 }
 
 /// An area to hide or a shape on the picture. [x] and [y] are its centre, and
@@ -384,6 +437,13 @@ class Mark {
     this.color = 0xFFF87171,
     this.left = false,
     this.down = false,
+    this.text = '',
+    this.icon = 'check',
+    this.uri = '',
+    this.strokes = const [],
+    this.motion = MarkMotion.none,
+    this.moveX = 0,
+    this.moveY = 0,
   });
 
   final String id;
@@ -394,6 +454,18 @@ class Mark {
 
   /// Where an arrow points. It points right and up otherwise.
   final bool left, down;
+
+  /// What a callout says.
+  final String text;
+  final String icon;
+
+  /// The app's own copy of a picture.
+  final String uri;
+  final List<Stroke> strokes;
+  final MarkMotion motion;
+
+  /// How far it has moved at the end, for [MarkMotion.move].
+  final double moveX, moveY;
 
   Mark copyWith({
     MarkKind? kind,
@@ -406,6 +478,13 @@ class Mark {
     int? color,
     bool? left,
     bool? down,
+    String? text,
+    String? icon,
+    String? uri,
+    List<Stroke>? strokes,
+    MarkMotion? motion,
+    double? moveX,
+    double? moveY,
   }) => Mark(
     id: id,
     kind: kind ?? this.kind,
@@ -418,6 +497,13 @@ class Mark {
     color: color ?? this.color,
     left: left ?? this.left,
     down: down ?? this.down,
+    text: text ?? this.text,
+    icon: icon ?? this.icon,
+    uri: uri ?? this.uri,
+    strokes: strokes ?? this.strokes,
+    motion: motion ?? this.motion,
+    moveX: moveX ?? this.moveX,
+    moveY: moveY ?? this.moveY,
   );
 
   Map<String, Object?> toJson() => {
@@ -432,6 +518,13 @@ class Mark {
     'color': color,
     'left': left,
     'down': down,
+    if (kind == MarkKind.callout) 'text': text,
+    if (kind == MarkKind.icon) 'icon': icon,
+    if (kind == MarkKind.image) 'uri': uri,
+    if (strokes.isNotEmpty) 'strokes': [for (final s in strokes) s.toJson()],
+    if (motion != MarkMotion.none) 'motion': motion.name,
+    if (moveX != 0) 'moveX': moveX,
+    if (moveY != 0) 'moveY': moveY,
   };
 
   factory Mark.fromJson(Map<String, Object?> j) {
@@ -447,6 +540,18 @@ class Mark {
       color: _int(j['color'], 'mark color'),
       left: j['left'] == true,
       down: j['down'] == true,
+      text: (j['text'] ?? '') as String,
+      icon: (j['icon'] ?? 'check') as String,
+      uri: (j['uri'] ?? '') as String,
+      strokes: [
+        for (final s in (j['strokes'] ?? const []) as List)
+          Stroke.fromJson((s as Map).cast<String, Object?>()),
+      ],
+      motion: j['motion'] == null
+          ? MarkMotion.none
+          : _enum(MarkMotion.values, j['motion']),
+      moveX: _num(j['moveX'] ?? 0, 'move', -1000, 1000),
+      moveY: _num(j['moveY'] ?? 0, 'move', -1000, 1000),
     );
     if (mark.endUs <= mark.startUs) throw const FormatException('Empty mark');
     return mark;

@@ -202,7 +202,8 @@ class FlutterError (
 enum class PickKind(val raw: Int) {
   VIDEO(0),
   AUDIO(1),
-  SUBTITLES(2);
+  SUBTITLES(2),
+  IMAGE(3);
 
   companion object {
     private val pigeonValues = values()
@@ -232,20 +233,27 @@ enum class ExportPhase(val raw: Int) {
 /** Generated class from Pigeon that represents data sent in messages. */
 data class PickedFile (
   val uri: String,
-  val name: String
+  val name: String,
+  /** Only for pictures. */
+  val width: Long? = null,
+  val height: Long? = null
 )
  {
   companion object {
     fun fromList(pigeonVar_list: List<Any?>): PickedFile {
       val uri = pigeonVar_list[0] as String
       val name = pigeonVar_list[1] as String
-      return PickedFile(uri, name)
+      val width = pigeonVar_list[2] as Long?
+      val height = pigeonVar_list[3] as Long?
+      return PickedFile(uri, name, width, height)
     }
   }
   fun toList(): List<Any?> {
     return listOf(
       uri,
       name,
+      width,
+      height,
     )
   }
   override fun equals(other: Any?): Boolean {
@@ -256,17 +264,19 @@ data class PickedFile (
       return true
     }
     val other = other as PickedFile
-    return MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.name, other.name)
+    return MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.name, other.name) && MediaApiPigeonUtils.deepEquals(this.width, other.width) && MediaApiPigeonUtils.deepEquals(this.height, other.height)
   }
 
   override fun hashCode(): Int {
     var result = javaClass.hashCode()
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.uri)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.name)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.width)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.height)
     return result
   }
   override fun toString(): String {
-    return "PickedFile(uri=$uri, name=$name)"
+    return "PickedFile(uri=$uri, name=$name, width=$width, height=$height)"
   }
 }
 
@@ -499,9 +509,56 @@ data class PlanText (
 /**
  * An area to hide, or a shape drawn on the picture. Sizes are fractions of the
  * canvas, and [x] and [y] are its centre.
+ * A line through [points], x and y in turn, in fractions of the mark's box.
  *
  * Generated class from Pigeon that represents data sent in messages.
  */
+data class PlanStroke (
+  val points: DoubleArray,
+  /** A fraction of the box's width. */
+  val width: Double,
+  val color: Long
+)
+ {
+  companion object {
+    fun fromList(pigeonVar_list: List<Any?>): PlanStroke {
+      val points = pigeonVar_list[0] as DoubleArray
+      val width = pigeonVar_list[1] as Double
+      val color = pigeonVar_list[2] as Long
+      return PlanStroke(points, width, color)
+    }
+  }
+  fun toList(): List<Any?> {
+    return listOf(
+      points,
+      width,
+      color,
+    )
+  }
+  override fun equals(other: Any?): Boolean {
+    if (other == null || other.javaClass != javaClass) {
+      return false
+    }
+    if (this === other) {
+      return true
+    }
+    val other = other as PlanStroke
+    return MediaApiPigeonUtils.deepEquals(this.points, other.points) && MediaApiPigeonUtils.deepEquals(this.width, other.width) && MediaApiPigeonUtils.deepEquals(this.color, other.color)
+  }
+
+  override fun hashCode(): Int {
+    var result = javaClass.hashCode()
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.points)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.width)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.color)
+    return result
+  }
+  override fun toString(): String {
+    return "PlanStroke(points=${points.contentToString()}, width=$width, color=$color)"
+  }
+}
+
+/** Generated class from Pigeon that represents data sent in messages. */
 data class PlanMark (
   val kind: String,
   val x: Double,
@@ -512,6 +569,19 @@ data class PlanMark (
   /** Where an arrow points. It points right and up otherwise. */
   val left: Boolean,
   val down: Boolean,
+  val text: String,
+  val uri: String,
+  /** The color of text on top of [color]. */
+  val ink: Long,
+  val strokes: List<PlanStroke>,
+  /** Whether it fades in and out over [easeUs]. */
+  val fades: Boolean,
+  /** How far to the side it is before it appears and after it disappears. */
+  val slideX: Double,
+  /** How far it has moved at the end. All in fractions of the canvas. */
+  val moveX: Double,
+  val moveY: Double,
+  val easeUs: Long,
   val startUs: Long,
   val endUs: Long
 )
@@ -526,9 +596,18 @@ data class PlanMark (
       val color = pigeonVar_list[5] as Long
       val left = pigeonVar_list[6] as Boolean
       val down = pigeonVar_list[7] as Boolean
-      val startUs = pigeonVar_list[8] as Long
-      val endUs = pigeonVar_list[9] as Long
-      return PlanMark(kind, x, y, w, h, color, left, down, startUs, endUs)
+      val text = pigeonVar_list[8] as String
+      val uri = pigeonVar_list[9] as String
+      val ink = pigeonVar_list[10] as Long
+      val strokes = pigeonVar_list[11] as List<PlanStroke>
+      val fades = pigeonVar_list[12] as Boolean
+      val slideX = pigeonVar_list[13] as Double
+      val moveX = pigeonVar_list[14] as Double
+      val moveY = pigeonVar_list[15] as Double
+      val easeUs = pigeonVar_list[16] as Long
+      val startUs = pigeonVar_list[17] as Long
+      val endUs = pigeonVar_list[18] as Long
+      return PlanMark(kind, x, y, w, h, color, left, down, text, uri, ink, strokes, fades, slideX, moveX, moveY, easeUs, startUs, endUs)
     }
   }
   fun toList(): List<Any?> {
@@ -541,6 +620,15 @@ data class PlanMark (
       color,
       left,
       down,
+      text,
+      uri,
+      ink,
+      strokes,
+      fades,
+      slideX,
+      moveX,
+      moveY,
+      easeUs,
       startUs,
       endUs,
     )
@@ -553,7 +641,7 @@ data class PlanMark (
       return true
     }
     val other = other as PlanMark
-    return MediaApiPigeonUtils.deepEquals(this.kind, other.kind) && MediaApiPigeonUtils.deepEquals(this.x, other.x) && MediaApiPigeonUtils.deepEquals(this.y, other.y) && MediaApiPigeonUtils.deepEquals(this.w, other.w) && MediaApiPigeonUtils.deepEquals(this.h, other.h) && MediaApiPigeonUtils.deepEquals(this.color, other.color) && MediaApiPigeonUtils.deepEquals(this.left, other.left) && MediaApiPigeonUtils.deepEquals(this.down, other.down) && MediaApiPigeonUtils.deepEquals(this.startUs, other.startUs) && MediaApiPigeonUtils.deepEquals(this.endUs, other.endUs)
+    return MediaApiPigeonUtils.deepEquals(this.kind, other.kind) && MediaApiPigeonUtils.deepEquals(this.x, other.x) && MediaApiPigeonUtils.deepEquals(this.y, other.y) && MediaApiPigeonUtils.deepEquals(this.w, other.w) && MediaApiPigeonUtils.deepEquals(this.h, other.h) && MediaApiPigeonUtils.deepEquals(this.color, other.color) && MediaApiPigeonUtils.deepEquals(this.left, other.left) && MediaApiPigeonUtils.deepEquals(this.down, other.down) && MediaApiPigeonUtils.deepEquals(this.text, other.text) && MediaApiPigeonUtils.deepEquals(this.uri, other.uri) && MediaApiPigeonUtils.deepEquals(this.ink, other.ink) && MediaApiPigeonUtils.deepEquals(this.strokes, other.strokes) && MediaApiPigeonUtils.deepEquals(this.fades, other.fades) && MediaApiPigeonUtils.deepEquals(this.slideX, other.slideX) && MediaApiPigeonUtils.deepEquals(this.moveX, other.moveX) && MediaApiPigeonUtils.deepEquals(this.moveY, other.moveY) && MediaApiPigeonUtils.deepEquals(this.easeUs, other.easeUs) && MediaApiPigeonUtils.deepEquals(this.startUs, other.startUs) && MediaApiPigeonUtils.deepEquals(this.endUs, other.endUs)
   }
 
   override fun hashCode(): Int {
@@ -566,12 +654,21 @@ data class PlanMark (
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.color)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.left)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.down)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.text)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.uri)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.ink)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.strokes)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.fades)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.slideX)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.moveX)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.moveY)
+    result = 31 * result + MediaApiPigeonUtils.deepHash(this.easeUs)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.startUs)
     result = 31 * result + MediaApiPigeonUtils.deepHash(this.endUs)
     return result
   }
   override fun toString(): String {
-    return "PlanMark(kind=$kind, x=$x, y=$y, w=$w, h=$h, color=$color, left=$left, down=$down, startUs=$startUs, endUs=$endUs)"
+    return "PlanMark(kind=$kind, x=$x, y=$y, w=$w, h=$h, color=$color, left=$left, down=$down, text=$text, uri=$uri, ink=$ink, strokes=$strokes, fades=$fades, slideX=$slideX, moveX=$moveX, moveY=$moveY, easeUs=$easeUs, startUs=$startUs, endUs=$endUs)"
   }
 }
 
@@ -1196,55 +1293,60 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
       }
       135.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanMark.fromList(it)
+          PlanStroke.fromList(it)
         }
       }
       136.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanZoom.fromList(it)
+          PlanMark.fromList(it)
         }
       }
       137.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PlanNarration.fromList(it)
+          PlanZoom.fromList(it)
         }
       }
       138.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SpeechVoice.fromList(it)
+          PlanNarration.fromList(it)
         }
       }
       139.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          SpeechResult.fromList(it)
+          SpeechVoice.fromList(it)
         }
       }
       140.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          EditPlan.fromList(it)
+          SpeechResult.fromList(it)
         }
       }
       141.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportRequest.fromList(it)
+          EditPlan.fromList(it)
         }
       }
       142.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportEvent.fromList(it)
+          ExportRequest.fromList(it)
         }
       }
       143.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          ExportStatus.fromList(it)
+          ExportEvent.fromList(it)
         }
       }
       144.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
-          PreviewTextures.fromList(it)
+          ExportStatus.fromList(it)
         }
       }
       145.toByte() -> {
+        (readValue(buffer) as? List<Any?>)?.let {
+          PreviewTextures.fromList(it)
+        }
+      }
+      146.toByte() -> {
         (readValue(buffer) as? List<Any?>)?.let {
           PreviewState.fromList(it)
         }
@@ -1278,48 +1380,52 @@ private open class MediaApiPigeonCodec : StandardMessageCodec() {
         stream.write(134)
         writeValue(stream, value.toList())
       }
-      is PlanMark -> {
+      is PlanStroke -> {
         stream.write(135)
         writeValue(stream, value.toList())
       }
-      is PlanZoom -> {
+      is PlanMark -> {
         stream.write(136)
         writeValue(stream, value.toList())
       }
-      is PlanNarration -> {
+      is PlanZoom -> {
         stream.write(137)
         writeValue(stream, value.toList())
       }
-      is SpeechVoice -> {
+      is PlanNarration -> {
         stream.write(138)
         writeValue(stream, value.toList())
       }
-      is SpeechResult -> {
+      is SpeechVoice -> {
         stream.write(139)
         writeValue(stream, value.toList())
       }
-      is EditPlan -> {
+      is SpeechResult -> {
         stream.write(140)
         writeValue(stream, value.toList())
       }
-      is ExportRequest -> {
+      is EditPlan -> {
         stream.write(141)
         writeValue(stream, value.toList())
       }
-      is ExportEvent -> {
+      is ExportRequest -> {
         stream.write(142)
         writeValue(stream, value.toList())
       }
-      is ExportStatus -> {
+      is ExportEvent -> {
         stream.write(143)
         writeValue(stream, value.toList())
       }
-      is PreviewTextures -> {
+      is ExportStatus -> {
         stream.write(144)
         writeValue(stream, value.toList())
       }
-      is PreviewState -> {
+      is PreviewTextures -> {
         stream.write(145)
+        writeValue(stream, value.toList())
+      }
+      is PreviewState -> {
+        stream.write(146)
         writeValue(stream, value.toList())
       }
       else -> super.writeValue(stream, value)
@@ -1351,8 +1457,8 @@ interface MediaHost {
   fun openVoiceSettings()
   /** Saves a copy of speech where the user can find it. Returns the copy. */
   suspend fun saveSpeech(uri: String, fileName: String): String
-  /** Deletes older narration that no project uses any more. */
-  fun keepNarrations(uris: List<String>)
+  /** Deletes older narration and pictures that no project uses any more. */
+  fun keepExtras(uris: List<String>)
   fun startExport(request: ExportRequest)
   fun cancelExport(jobId: String)
   /**
@@ -1687,13 +1793,13 @@ interface MediaHost {
         }
       }
       run {
-        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.keepNarrations$separatedMessageChannelSuffix", codec)
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.keepExtras$separatedMessageChannelSuffix", codec)
         if (api != null) {
           channel.setMessageHandler { message, reply ->
             val args = message as List<Any?>
             val urisArg = args[0] as List<String>
             val wrapped: List<Any?> = try {
-              api.keepNarrations(urisArg)
+              api.keepExtras(urisArg)
               listOf(null)
             } catch (exception: Throwable) {
               MediaApiPigeonUtils.wrapError(exception)

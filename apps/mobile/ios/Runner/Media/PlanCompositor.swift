@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreImage
+import ImageIO
 import UIKit
 
 /// What to draw during one part of the project.
@@ -121,7 +122,7 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       try PlanDrawing.hide(hidden, in: covered)
       image = plain(covered)
     }
-    if let shapes = frames.drawing.shapes(at: us) { image = shapes.composited(over: image) }
+    if let shapes = try frames.drawing.shapes(at: us) { image = shapes.composited(over: image) }
     if let zoom = frames.drawing.zoom(at: us) {
       image = image.clampedToExtent().transformed(by: zoom).cropped(to: canvas)
     }
@@ -198,6 +199,19 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
   }
 }
 
+/// Pictures put on videos, upright and no larger than needed.
+enum Pictures {
+  static func decode(_ url: URL) -> CGImage? {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: 2048,
+    ]
+    return CGImageSourceCreateWithURL(url as CFURL, nil).flatMap {
+      CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary)
+    }
+  }
+}
+
 /// Texts, shapes and hidden areas of a project at one size.
 final class PlanDrawing {
   /// Speed changes can move a frame by a few milliseconds, so areas are hidden early and shown late.
@@ -209,6 +223,10 @@ final class PlanDrawing {
   private let shapes: [PlanMark]
   private let zooms: [PlanZoom]
   private let areas: [PlanMark]
+  /// Shapes that fade or move, each drawn once.
+  private let moving: [PlanMark]
+  private var shownMoving: [Int: CIImage] = [:]
+  private var pictures: [String: CGImage] = [:]
   private var shownShapes: (key: [Int], image: CIImage?)?
   private var shownTexts: (key: [Int], image: CIImage?)?
 
@@ -219,7 +237,10 @@ final class PlanDrawing {
     areas = marks.filter { PlanDrawing.styles[$0.kind] != nil }
     // Spotlights darken what is around them, so they go under the other shapes.
     let others = marks.filter { PlanDrawing.styles[$0.kind] == nil }
-    shapes = others.filter { $0.kind == "spotlight" } + others.filter { $0.kind != "spotlight" }
+    let ordered = others.filter { $0.kind == "spotlight" } + others.filter { $0.kind != "spotlight" }
+    func moves(_ m: PlanMark) -> Bool { m.fades || m.slideX != 0 || m.moveX != 0 || m.moveY != 0 }
+    shapes = ordered.filter { !moves($0) }
+    moving = ordered.filter(moves)
   }
 
   func hidden(at us: Int64) -> [PlanMark] {
@@ -267,9 +288,50 @@ final class PlanDrawing {
   }
 
   /// The shapes at a time, or nil when there are none. Made again only when that changes.
-  func shapes(at us: Int64) -> CIImage? {
+  func shapes(at us: Int64) throws -> CIImage? {
+    var result = try still(at: us)
+    for (i, m) in moving.enumerated() {
+      guard us >= m.startUs, us < m.endUs else {
+        shownMoving[i] = nil
+        continue
+      }
+      if shownMoving[i] == nil {
+        try load([m])
+        shownMoving[i] = layer { draw(m, $0) }
+      }
+      guard var image = shownMoving[i] else { continue }
+      let there = m.easeUs > 0 ? min(1, Double(min(us - m.startUs, m.endUs - us)) / Double(m.easeUs)) : 1
+      let along = Double(us - m.startUs) / Double(max(1, m.endUs - m.startUs))
+      if m.fades, there < 1 {
+        image = image.applyingFilter(
+          "CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: there)])
+      }
+      let x = m.slideX * (1 - there) + m.moveX * along, y = m.moveY * along
+      image = image.transformed(by: CGAffineTransform(translationX: x * size.width, y: -y * size.height))
+      if let below = result {
+        // Spotlights go under the other shapes.
+        result = m.kind == "spotlight" ? below.composited(over: image) : image.composited(over: below)
+      } else {
+        result = image
+      }
+    }
+    return result
+  }
+
+  /// Reads the pictures that [marks] need.
+  private func load(_ marks: [PlanMark]) throws {
+    for m in marks where m.kind == "image" && pictures[m.uri] == nil {
+      guard let url = try? MediaFiles.url(m.uri), let image = Pictures.decode(url) else {
+        throw mediaError("missing", "FreeEdit can no longer open one of the pictures.")
+      }
+      pictures[m.uri] = image
+    }
+  }
+
+  private func still(at us: Int64) throws -> CIImage? {
     let now = shapes.indices.filter { us >= shapes[$0].startUs && us < shapes[$0].endUs }
     if let shownShapes, shownShapes.key == now { return shownShapes.image }
+    try load(now.map { shapes[$0] })
     let image = now.isEmpty ? nil : layer { context in now.forEach { draw(shapes[$0], context) } }
     shownShapes = (now, image)
     return image
@@ -317,6 +379,28 @@ final class PlanDrawing {
       context.addRect(CGRect(origin: .zero, size: size))
       context.addEllipse(in: box)
       context.fillPath(using: .evenOdd)
+    case "click":
+      context.setFillColor(color(m.color, alpha: 46 / 255).cgColor)
+      context.fillEllipse(in: box)
+      context.strokeEllipse(in: box)
+      let r = min(w, h) * 0.08
+      context.setFillColor(color(m.color).cgColor)
+      context.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+    case "icon":
+      let r = min(w, h) / 2
+      let disc = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+      context.setFillColor(color(m.color).cgColor)
+      context.fillEllipse(in: disc)
+      strokes(m, disc, context)
+    case "drawing": strokes(m, box, context)
+    case "image":
+      guard let picture = pictures[m.uri] else { return }
+      let k = min(w / CGFloat(picture.width), h / CGFloat(picture.height))
+      let fitted = CGSize(width: CGFloat(picture.width) * k, height: CGFloat(picture.height) * k)
+      UIImage(cgImage: picture).draw(
+        in: CGRect(
+          x: cx - fitted.width / 2, y: cy - fitted.height / 2, width: fitted.width, height: fitted.height))
+    case "callout": callout(m, box, context)
     default:  // An arrow.
       let sx: CGFloat = m.left ? -1 : 1, sy: CGFloat = m.down ? 1 : -1
       let tip = CGPoint(x: cx + sx * w / 2, y: cy + sy * h / 2)
@@ -331,6 +415,59 @@ final class PlanDrawing {
       }
       context.strokePath()
     }
+  }
+
+  private func strokes(_ m: PlanMark, _ box: CGRect, _ context: CGContext) {
+    for stroke in m.strokes {
+      let p = stroke.points.data.withUnsafeBytes { Array($0.bindMemory(to: Double.self)) }
+      let points = stride(from: 0, to: p.count - 1, by: 2).map {
+        CGPoint(x: box.minX + p[$0] * box.width, y: box.minY + p[$0 + 1] * box.height)
+      }
+      guard let first = points.first else { continue }
+      context.setStrokeColor(color(stroke.color).cgColor)
+      context.setLineWidth(stroke.width * box.width)
+      context.move(to: first)
+      // A dot needs a little length to be drawn.
+      if points.count == 1 { context.addLine(to: CGPoint(x: first.x + 0.01, y: first.y)) }
+      points.dropFirst().forEach { context.addLine(to: $0) }
+      context.strokePath()
+    }
+  }
+
+  /// A bubble with as large a text as fits.
+  private func callout(_ m: PlanMark, _ box: CGRect, _ context: CGContext) {
+    let body = CGRect(x: box.minX, y: box.minY, width: box.width, height: box.height * 0.85)
+    color(m.color).setFill()
+    UIBezierPath(roundedRect: body, cornerRadius: min(body.width, body.height) * 0.2).fill()
+    context.move(to: CGPoint(x: box.minX + box.width * 0.2, y: body.maxY - 1))
+    context.addLine(to: CGPoint(x: box.minX + box.width * 0.28, y: box.maxY))
+    context.addLine(to: CGPoint(x: box.minX + box.width * 0.38, y: body.maxY - 1))
+    context.closePath()
+    context.fillPath()
+    let style = NSMutableParagraphStyle()
+    style.alignment = .center
+    var points = body.height * 0.42
+    let width = body.width * 0.88
+    func text(_ string: String) -> NSAttributedString {
+      NSAttributedString(
+        string: string,
+        attributes: [
+          .font: UIFont.boldSystemFont(ofSize: points), .foregroundColor: color(m.ink), .paragraphStyle: style,
+        ])
+    }
+    let longest = m.text.split(whereSeparator: \.isWhitespace).max { $0.count < $1.count }
+    guard let longest else { return }
+    let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+    func height() -> CGFloat {
+      text(m.text).boundingRect(
+        with: CGSize(width: width, height: .greatestFiniteMagnitude), options: options, context: nil
+      ).height.rounded(.up)
+    }
+    while points > 4, height() > body.height * 0.86 || text(String(longest)).size().width > width { points *= 0.92 }
+    let tall = height()
+    text(m.text).draw(
+      with: CGRect(x: body.midX - width / 2, y: body.midY - tall / 2, width: width, height: tall),
+      options: options, context: nil)
   }
 
   private func draw(_ item: PlanText) {
