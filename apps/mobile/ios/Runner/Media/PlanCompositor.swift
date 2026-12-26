@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreImage
+import ImageIO
 import UIKit
 
 /// What to draw during one part of the project.
@@ -33,14 +34,23 @@ final class PlanFrames: NSObject, AVVideoCompositionInstructionProtocol {
   let under: Layer?
   let fill: Bool
   let drawing: PlanDrawing
+  let backdrop: Backdrop?
+  let background: Background?
+  let presenter: PresenterLayer?
 
-  init(range: CMTimeRange, main: Layer, under: Layer?, fill: Bool, drawing: PlanDrawing) {
+  init(
+    range: CMTimeRange, main: Layer, under: Layer?, fill: Bool, drawing: PlanDrawing, backdrop: Backdrop?,
+    background: Background?, presenter: PresenterLayer?
+  ) {
+    self.backdrop = backdrop
+    self.background = background
+    self.presenter = presenter
     timeRange = range
     self.main = main
     self.under = under
     self.fill = fill
     self.drawing = drawing
-    requiredSourceTrackIDs = [main, under].compactMap { $0.map { NSNumber(value: $0.track) } }
+    requiredSourceTrackIDs = [main.track, under?.track, presenter?.track].compactMap { $0.map { NSNumber(value: $0) } }
   }
 }
 
@@ -63,6 +73,9 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
   private var cancelling = 0
   /// The latest picture of each clip, shown when a recording's sound outlasts it.
   private var latest: [Int: CVPixelBuffer] = [:]
+  private var latestPresenter: CVPixelBuffer?
+  private var people: [Int: (finder: PersonFinder, us: Int64)] = [:]
+  private var small: CVPixelBuffer?
 
   func renderContextChanged(_ context: AVVideoCompositionRenderContext) {}
 
@@ -93,6 +106,7 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
   }
 
   private struct Failure: Error {}
+  private var pool: (size: CGSize, pool: CVPixelBufferPool)?
 
   private func draw(_ request: AVAsynchronousVideoCompositionRequest) throws -> CVPixelBuffer {
     guard let frames = request.videoCompositionInstruction as? PlanFrames,
@@ -112,23 +126,100 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       ).cropped(to: canvas)
     }
 
-    let overlay = frames.drawing.overlay(at: us)
+    if let background = frames.background {
+      image = try background.behind(image, person(0, in: image, us), canvas)
+    }
+    if let presenter = frames.presenter {
+      let frame = request.sourceFrame(byTrackID: presenter.track)
+      if let frame { latestPresenter = frame }
+      if presenter.shows(us), let frame = frame ?? latestPresenter {
+        let whole = upright(plain(frame), presenter.naturalSize, presenter.turn)
+        let mask = presenter.plan.effect == "original" ? nil : try person(1, in: whole, us)
+        image = try presenter.over(image, whole, mask)
+      }
+    }
+
+    // Hidden areas first, so shapes and text stay readable on top of them. Zooming
+    // comes after both, so what is hidden stays hidden and shapes stay in place.
     let hidden = frames.drawing.hidden(at: us)
-    if hidden.isEmpty {
-      try render(overlay.map { $0.composited(over: image) } ?? image, to: output, canvas)
+    if !hidden.isEmpty {
+      let covered = try frames.backdrop == nil ? request.renderContext.newPixelBuffer() : buffer(canvas.size)
+      guard let covered else { throw Failure() }
+      try render(image, to: covered, canvas)
+      try PlanDrawing.hide(hidden, in: covered)
+      image = plain(covered)
+    }
+    if let shapes = try frames.drawing.shapes(at: us) { image = shapes.composited(over: image) }
+    if let zoom = frames.drawing.zoom(at: us) {
+      image = image.clampedToExtent().transformed(by: zoom).cropped(to: canvas)
+    }
+    if let texts = frames.drawing.texts(at: us) { image = texts.composited(over: image) }
+    if let backdrop = frames.backdrop {
+      try render(backdrop.around(image, canvas), to: output, CGRect(origin: .zero, size: backdrop.size))
       return output
     }
-    // Hidden areas first, so shapes and text stay readable on top of them.
-    guard let overlay else {
-      try render(image, to: output, canvas)
-      try PlanDrawing.hide(hidden, in: output)
-      return output
-    }
-    guard let covered = request.renderContext.newPixelBuffer() else { throw Failure() }
-    try render(image, to: covered, canvas)
-    try PlanDrawing.hide(hidden, in: covered)
-    try render(overlay.composited(over: plain(covered)), to: output, canvas)
+    try render(image, to: output, canvas)
     return output
+  }
+
+  /// Buffers of the picture's own size, for when the output has another.
+  private func buffer(_ size: CGSize) throws -> CVPixelBuffer? {
+    if pool?.size != size {
+      var made: CVPixelBufferPool?
+      let settings: [CFString: Any] = [
+        kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey: Int(size.width),
+        kCVPixelBufferHeightKey: Int(size.height), kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any](),
+        kCVPixelBufferMetalCompatibilityKey: true,
+      ]
+      CVPixelBufferPoolCreate(nil, nil, settings as CFDictionary, &made)
+      guard let made else { throw Failure() }
+      pool = (size, made)
+    }
+    var result: CVPixelBuffer?
+    if let pool { CVPixelBufferPoolCreatePixelBuffer(nil, pool.pool, &result) }
+    return result
+  }
+
+  /// Where people are in a picture that starts at zero. [video] tells the two videos apart.
+  private func person(_ video: Int, in image: CIImage, _ us: Int64) throws -> CIImage {
+    let side = CGFloat(PersonFinder.side)
+    let finder = people[video]?.finder ?? PersonFinder()
+    guard let finder, let small = small ?? PlanCompositor.square(PersonFinder.side) else { throw Failure() }
+    self.small = small
+    let kx = side / image.extent.width, ky = side / image.extent.height
+    let shrunk = image.clampedToExtent()
+      .transformed(by: CGAffineTransform(scaleX: kx, y: ky), highQualityDownsample: true)
+    try render(shrunk, to: small, CGRect(x: 0, y: 0, width: side, height: side))
+    CVPixelBufferLockBaseAddress(small, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(small, .readOnly) }
+    guard let pixels = CVPixelBufferGetBaseAddress(small) else { throw Failure() }
+    let last = people[video]?.us ?? .min / 2
+    let found = finder.find(
+      pixels.assumingMemoryBound(to: UInt8.self), bytesPerRow: CVPixelBufferGetBytesPerRow(small),
+      fresh: us <= last || us - last > 200_000)
+    people[video] = (finder, us)
+    let mask = CIImage(
+      bitmapData: found, bytesPerRow: PersonFinder.side, size: CGSize(width: side, height: side), format: .L8,
+      colorSpace: nil)
+    return mask.clampedToExtent().transformed(by: CGAffineTransform(scaleX: 1 / kx, y: 1 / ky))
+      .cropped(to: image.extent)
+  }
+
+  private static func square(_ side: Int) -> CVPixelBuffer? {
+    var result: CVPixelBuffer?
+    CVPixelBufferCreate(nil, side, side, kCVPixelFormatType_32BGRA, format as CFDictionary, &result)
+    return result
+  }
+
+  /// The right way up, with its lower left corner at zero.
+  private func upright(_ image: CIImage, _ size: CGSize, _ turn: CGAffineTransform) -> CIImage {
+    let stored = image.extent.size
+    let toVideo = CGAffineTransform(
+      a: size.width / stored.width, b: 0, c: 0, d: -size.height / stored.height, tx: 0, ty: size.height)
+    let turned = toVideo.concatenating(turn)
+    let whole = image.extent.applying(turned)
+    return image.transformed(
+      by: turned.concatenating(CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: -whole.minX, ty: whole.maxY)))
   }
 
   private func plain(_ buffer: CVPixelBuffer) -> CIImage {
@@ -156,7 +247,11 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       a: layer.naturalSize.width / stored.width, b: 0, c: 0, d: -layer.naturalSize.height / stored.height,
       tx: 0, ty: layer.naturalSize.height)
     let turned = toVideo.concatenating(layer.turn)
-    let box = image.extent.applying(turned)
+    let whole = image.extent.applying(turned)
+    let clip = layer.clip
+    let box = CGRect(
+      x: whole.minX + clip.cropX * whole.width, y: whole.minY + clip.cropY * whole.height,
+      width: clip.cropW * whole.width, height: clip.cropH * whole.height)
     let across = canvas.width / box.width, along = canvas.height / box.height
     let scale = fill ? max(across, along) : min(across, along)
     let place =
@@ -164,7 +259,7 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
       .concatenating(CGAffineTransform(translationX: -box.midX, y: -box.midY))
       .concatenating(CGAffineTransform(scaleX: scale, y: -scale))
       .concatenating(CGAffineTransform(translationX: canvas.midX, y: canvas.midY))
-    let area = image.extent.applying(place)
+    let area = box.applying(turned.inverted()).applying(place)
     // Whole pixels, so the edges stay sharp.
     let left = area.minX.rounded(), bottom = area.minY.rounded()
     let edges = CGRect(x: left, y: bottom, width: area.maxX.rounded() - left, height: area.maxY.rounded() - bottom)
@@ -195,6 +290,197 @@ final class PlanCompositor: NSObject, AVVideoCompositing {
   }
 }
 
+/// Pictures put on videos, upright and no larger than needed.
+enum Pictures {
+  static func decode(_ url: URL) -> CGImage? {
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: 2048,
+    ]
+    return CGImageSourceCreateWithURL(url as CFURL, nil).flatMap {
+      CGImageSourceCreateThumbnailAtIndex($0, 0, options as CFDictionary)
+    }
+  }
+
+  static func draw(_ size: CGSize, _ actions: (CGContext) -> Void) throws -> CIImage {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.preferredRange = .standard
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { actions($0.cgContext) }
+    guard let made = image.cgImage else { throw mediaError("unknown", "A picture could not be drawn.") }
+    return CIImage(cgImage: made, options: [.colorSpace: NSNull()])
+  }
+
+  /// Fills the current drawing with a picture, cutting its edges.
+  static func cover(_ size: CGSize, with picture: CGImage) {
+    let k = max(size.width / CGFloat(picture.width), size.height / CGFloat(picture.height))
+    let w = CGFloat(picture.width) * k, h = CGFloat(picture.height) * k
+    UIImage(cgImage: picture).draw(in: CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h))
+  }
+}
+
+/// Blurs or replaces what is behind people.
+final class Background {
+  private let plan: PlanBackground
+  private var picture: CIImage?
+
+  init(_ plan: PlanBackground) { self.plan = plan }
+
+  func behind(_ image: CIImage, _ person: CIImage, _ canvas: CGRect) throws -> CIImage {
+    let behind: CIImage
+    switch plan.mode {
+    case "blur":
+      behind = image.clampedToExtent()
+        .applyingGaussianBlur(sigma: plan.blur * min(canvas.width, canvas.height)).cropped(to: canvas)
+    case "image":
+      behind = try picture ?? paint(canvas)
+      picture = behind
+    default:
+      func color(_ shift: Int64) -> CGFloat { CGFloat((plan.color >> shift) & 0xFF) / 255 }
+      behind = CIImage(color: CIColor(red: color(16), green: color(8), blue: color(0))).cropped(to: canvas)
+    }
+    return image.applyingFilter(
+      "CIBlendWithRedMask", parameters: [kCIInputBackgroundImageKey: behind, kCIInputMaskImageKey: person])
+  }
+
+  private func paint(_ canvas: CGRect) throws -> CIImage {
+    guard let picture = (try? MediaFiles.url(plan.uri)).flatMap(Pictures.decode) else {
+      throw mediaError("missing", "FreeEdit can no longer open one of the pictures.")
+    }
+    return try Pictures.draw(canvas.size) { _ in Pictures.cover(canvas.size, with: picture) }
+  }
+}
+
+/// A second video in a part of the picture.
+final class PresenterLayer {
+  let plan: PlanPresenter
+  let track: CMPersistentTrackID
+  let naturalSize: CGSize
+  let turn: CGAffineTransform
+  private var drawn: (size: CGSize, shape: CIImage, outline: CIImage?)?
+
+  init(_ plan: PlanPresenter, track: CMPersistentTrackID, naturalSize: CGSize, turn: CGAffineTransform) {
+    self.plan = plan
+    self.track = track
+    self.naturalSize = naturalSize
+    self.turn = turn
+  }
+
+  func shows(_ us: Int64) -> Bool { us >= plan.startUs && us < plan.startUs + plan.outUs - plan.inUs }
+
+  /// [video] starts at zero, and [person] is as large as it.
+  func over(_ picture: CIImage, _ video: CIImage, _ person: CIImage?) throws -> CIImage {
+    let size = picture.extent.size
+    let box = CGRect(
+      x: (plan.x - plan.w / 2) * size.width, y: (1 - plan.y - plan.h / 2) * size.height,
+      width: plan.w * size.width, height: plan.h * size.height)
+    let drawn = try self.drawn.flatMap { $0.size == size ? $0 : nil } ?? paint(size, box)
+    self.drawn = drawn
+    let k = max(box.width / video.extent.width, box.height / video.extent.height)
+    let place = CGAffineTransform(scaleX: k, y: k).concatenating(
+      CGAffineTransform(
+        translationX: box.midX - video.extent.width * k / 2, y: box.midY - video.extent.height * k / 2))
+    let around = box.insetBy(dx: -2, dy: -2)
+    func put(_ image: CIImage) -> CIImage {
+      image.clampedToExtent().transformed(by: place, highQualityDownsample: k < 0.5).cropped(to: around)
+    }
+    var shown = put(video)
+    if let person {
+      let behind =
+        plan.effect == "blur"
+        ? shown.clampedToExtent().applyingGaussianBlur(sigma: 0.04 * min(box.width, box.height)).cropped(to: around)
+        : picture
+      shown = shown.applyingFilter(
+        "CIBlendWithRedMask", parameters: [kCIInputBackgroundImageKey: behind, kCIInputMaskImageKey: put(person)])
+    }
+    if let outline = drawn.outline { shown = outline.composited(over: shown) }
+    return shown.applyingFilter(
+      "CIBlendWithAlphaMask", parameters: [kCIInputBackgroundImageKey: picture, kCIInputMaskImageKey: drawn.shape]
+    ).cropped(to: picture.extent)
+  }
+
+  private func paint(_ size: CGSize, _ box: CGRect) throws -> (size: CGSize, shape: CIImage, outline: CIImage?) {
+    // UIKit counts from the top.
+    let area = CGRect(x: box.minX, y: size.height - box.maxY, width: box.width, height: box.height)
+    let short = min(box.width, box.height)
+    let radius = plan.radius * short
+    let shape = try Pictures.draw(size) { _ in
+      UIColor.white.setFill()
+      UIBezierPath(roundedRect: area, cornerRadius: radius).fill()
+    }
+    guard let color = plan.outline else { return (size, shape, nil) }
+    let outline = try Pictures.draw(size) { _ in
+      func part(_ shift: Int64) -> CGFloat { CGFloat((color >> shift) & 0xFF) / 255 }
+      let thick = 0.03 * short
+      // Wider than the shape, which cuts it.
+      let ring = UIBezierPath(rect: area.insetBy(dx: -4, dy: -4))
+      ring.append(
+        UIBezierPath(roundedRect: area.insetBy(dx: thick, dy: thick), cornerRadius: max(0, radius - thick)))
+      ring.usesEvenOddFillRule = true
+      UIColor(red: part(16), green: part(8), blue: part(0), alpha: 1).setFill()
+      ring.fill()
+    }
+    return (size, shape, outline)
+  }
+}
+
+/// Puts the finished picture, with rounded corners and a shadow, on a color or a picture.
+final class Backdrop {
+  let size: CGSize
+  private let plan: PlanBackdrop
+  private let inset: CGRect
+  private var drawn: (behind: CIImage, corners: CIImage)?
+
+  init(_ plan: PlanBackdrop, scale: Double) {
+    func even(_ value: Int64) -> Double { max(2, (Double(value) * scale / 2).rounded() * 2) }
+    self.plan = plan
+    size = CGSize(width: even(plan.width), height: even(plan.height))
+    let w = plan.insetW * size.width, h = plan.insetH * size.height
+    inset = CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+  }
+
+  func around(_ picture: CIImage, _ canvas: CGRect) throws -> CIImage {
+    let drawn = try self.drawn ?? paint()
+    self.drawn = drawn
+    let k = inset.width / canvas.width
+    let place = CGAffineTransform(scaleX: k, y: inset.height / canvas.height)
+      .concatenating(CGAffineTransform(translationX: inset.minX, y: inset.minY))
+    // The mask cuts the edges.
+    let placed = picture.clampedToExtent().transformed(by: place, highQualityDownsample: k < 0.5)
+      .cropped(to: CGRect(origin: .zero, size: size))
+    return placed.applyingFilter(
+      "CIBlendWithAlphaMask",
+      parameters: [kCIInputBackgroundImageKey: drawn.behind, kCIInputMaskImageKey: drawn.corners])
+  }
+
+  private func paint() throws -> (behind: CIImage, corners: CIImage) {
+    var picture: CGImage?
+    if !plan.uri.isEmpty {
+      picture = (try? MediaFiles.url(plan.uri)).flatMap(Pictures.decode)
+      if picture == nil { throw mediaError("missing", "FreeEdit can no longer open one of the pictures.") }
+    }
+    let path = UIBezierPath(roundedRect: inset, cornerRadius: plan.radius * min(inset.width, inset.height))
+    let whole = CGRect(origin: .zero, size: size)
+    func color(_ shift: Int64) -> CGFloat { CGFloat((plan.color >> shift) & 0xFF) / 255 }
+    let behind = try Pictures.draw(size) { context in
+      UIColor(red: color(16), green: color(8), blue: color(0), alpha: 1).setFill()
+      context.fill(whole)
+      if let picture { Pictures.cover(size, with: picture) }
+      let blur = plan.shadow * min(size.width, size.height)
+      guard blur >= 1 else { return }
+      context.setShadow(
+        offset: CGSize(width: 0, height: blur / 2), blur: blur, color: UIColor(white: 0, alpha: 0.45).cgColor)
+      UIColor.black.setFill()
+      path.fill()
+    }
+    let corners = try Pictures.draw(size) { _ in
+      UIColor.white.setFill()
+      path.fill()
+    }
+    return (behind, corners)
+  }
+}
+
 /// Texts, shapes and hidden areas of a project at one size.
 final class PlanDrawing {
   /// Speed changes can move a frame by a few milliseconds, so areas are hidden early and shown late.
@@ -204,16 +490,26 @@ final class PlanDrawing {
   let size: CGSize
   private let texts: [PlanText]
   private let shapes: [PlanMark]
+  private let zooms: [PlanZoom]
   private let areas: [PlanMark]
-  private var shown: (key: [Int], image: CIImage?)?
+  /// Shapes that fade or move, each drawn once.
+  private let moving: [PlanMark]
+  private var shownMoving: [Int: CIImage] = [:]
+  private var pictures: [String: CGImage] = [:]
+  private var shownShapes: (key: [Int], image: CIImage?)?
+  private var shownTexts: (key: [Int], image: CIImage?)?
 
-  init(texts: [PlanText], marks: [PlanMark], size: CGSize) {
+  init(texts: [PlanText], marks: [PlanMark], zooms: [PlanZoom], size: CGSize) {
     self.size = size
+    self.zooms = zooms
     self.texts = texts
     areas = marks.filter { PlanDrawing.styles[$0.kind] != nil }
     // Spotlights darken what is around them, so they go under the other shapes.
     let others = marks.filter { PlanDrawing.styles[$0.kind] == nil }
-    shapes = others.filter { $0.kind == "spotlight" } + others.filter { $0.kind != "spotlight" }
+    let ordered = others.filter { $0.kind == "spotlight" } + others.filter { $0.kind != "spotlight" }
+    func moves(_ m: PlanMark) -> Bool { m.fades || m.slideX != 0 || m.moveX != 0 || m.moveY != 0 }
+    shapes = ordered.filter { !moves($0) }
+    moving = ordered.filter(moves)
   }
 
   func hidden(at us: Int64) -> [PlanMark] {
@@ -245,27 +541,86 @@ final class PlanDrawing {
     }
   }
 
-  /// Everything drawn on top at a time, or nil when there is nothing. Made again only when that changes.
-  func overlay(at us: Int64) -> CIImage? {
-    func now(_ start: Int64, _ end: Int64) -> Bool { us >= start && us < end }
-    let marks = shapes.indices.filter { now(shapes[$0].startUs, shapes[$0].endUs) }
-    let lines = texts.indices.filter { now(texts[$0].startUs, texts[$0].endUs) }
-    let key = marks + [-1] + lines
-    if let shown, shown.key == key { return shown.image }
-    var image: CIImage?
-    if !marks.isEmpty || !lines.isEmpty {
-      let format = UIGraphicsImageRendererFormat()
-      format.scale = 1
-      format.opaque = false
-      format.preferredRange = .standard
-      let drawn = UIGraphicsImageRenderer(size: size, format: format).image { context in
-        marks.forEach { draw(shapes[$0], context.cgContext) }
-        lines.forEach { draw(texts[$0]) }
+  /// How to move closer at a time, or nil when the whole picture shows.
+  func zoom(at us: Int64) -> CGAffineTransform? {
+    guard let z = zooms.first(where: { us >= $0.startUs && us < $0.endUs }) else { return nil }
+    let entering = z.easeInUs > 0 ? Double(us - z.startUs) / Double(z.easeInUs) : 1
+    let leaving = z.easeOutUs > 0 ? Double(z.endUs - us) / Double(z.easeOutUs) : 1
+    let t = min(entering, leaving, 1)
+    let scale = 1 + (z.scale - 1) * t * t * (3 - 2 * t)
+    let half = 0.5 / scale
+    let x = min(max(z.x, half), 1 - half), y = min(max(z.y, half), 1 - half)
+    // Core Image counts from the bottom.
+    return CGAffineTransform(translationX: -x * size.width, y: -(1 - y) * size.height)
+      .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+      .concatenating(CGAffineTransform(translationX: size.width / 2, y: size.height / 2))
+  }
+
+  /// The shapes at a time, or nil when there are none. Made again only when that changes.
+  func shapes(at us: Int64) throws -> CIImage? {
+    var result = try still(at: us)
+    for (i, m) in moving.enumerated() {
+      guard us >= m.startUs, us < m.endUs else {
+        shownMoving[i] = nil
+        continue
       }
-      image = drawn.cgImage.map { CIImage(cgImage: $0, options: [.colorSpace: NSNull()]) }
+      if shownMoving[i] == nil {
+        try load([m])
+        shownMoving[i] = layer { draw(m, $0) }
+      }
+      guard var image = shownMoving[i] else { continue }
+      let there = m.easeUs > 0 ? min(1, Double(min(us - m.startUs, m.endUs - us)) / Double(m.easeUs)) : 1
+      let along = Double(us - m.startUs) / Double(max(1, m.endUs - m.startUs))
+      if m.fades, there < 1 {
+        image = image.applyingFilter(
+          "CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: there)])
+      }
+      let x = m.slideX * (1 - there) + m.moveX * along, y = m.moveY * along
+      image = image.transformed(by: CGAffineTransform(translationX: x * size.width, y: -y * size.height))
+      if let below = result {
+        // Spotlights go under the other shapes.
+        result = m.kind == "spotlight" ? below.composited(over: image) : image.composited(over: below)
+      } else {
+        result = image
+      }
     }
-    shown = (key, image)
+    return result
+  }
+
+  /// Reads the pictures that [marks] need.
+  private func load(_ marks: [PlanMark]) throws {
+    for m in marks where m.kind == "image" && pictures[m.uri] == nil {
+      guard let url = try? MediaFiles.url(m.uri), let image = Pictures.decode(url) else {
+        throw mediaError("missing", "FreeEdit can no longer open one of the pictures.")
+      }
+      pictures[m.uri] = image
+    }
+  }
+
+  private func still(at us: Int64) throws -> CIImage? {
+    let now = shapes.indices.filter { us >= shapes[$0].startUs && us < shapes[$0].endUs }
+    if let shownShapes, shownShapes.key == now { return shownShapes.image }
+    try load(now.map { shapes[$0] })
+    let image = now.isEmpty ? nil : layer { context in now.forEach { draw(shapes[$0], context) } }
+    shownShapes = (now, image)
     return image
+  }
+
+  func texts(at us: Int64) -> CIImage? {
+    let now = texts.indices.filter { us >= texts[$0].startUs && us < texts[$0].endUs }
+    if let shownTexts, shownTexts.key == now { return shownTexts.image }
+    let image = now.isEmpty ? nil : layer { _ in now.forEach { draw(texts[$0]) } }
+    shownTexts = (now, image)
+    return image
+  }
+
+  private func layer(_ draw: (CGContext) -> Void) -> CIImage? {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.opaque = false
+    format.preferredRange = .standard
+    let drawn = UIGraphicsImageRenderer(size: size, format: format).image { draw($0.cgContext) }
+    return drawn.cgImage.map { CIImage(cgImage: $0, options: [.colorSpace: NSNull()]) }
   }
 
   private func color(_ argb: Int64, alpha: CGFloat? = nil) -> UIColor {
@@ -293,6 +648,28 @@ final class PlanDrawing {
       context.addRect(CGRect(origin: .zero, size: size))
       context.addEllipse(in: box)
       context.fillPath(using: .evenOdd)
+    case "click":
+      context.setFillColor(color(m.color, alpha: 46 / 255).cgColor)
+      context.fillEllipse(in: box)
+      context.strokeEllipse(in: box)
+      let r = min(w, h) * 0.08
+      context.setFillColor(color(m.color).cgColor)
+      context.fillEllipse(in: CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2))
+    case "icon":
+      let r = min(w, h) / 2
+      let disc = CGRect(x: cx - r, y: cy - r, width: r * 2, height: r * 2)
+      context.setFillColor(color(m.color).cgColor)
+      context.fillEllipse(in: disc)
+      strokes(m, disc, context)
+    case "drawing": strokes(m, box, context)
+    case "image":
+      guard let picture = pictures[m.uri] else { return }
+      let k = min(w / CGFloat(picture.width), h / CGFloat(picture.height))
+      let fitted = CGSize(width: CGFloat(picture.width) * k, height: CGFloat(picture.height) * k)
+      UIImage(cgImage: picture).draw(
+        in: CGRect(
+          x: cx - fitted.width / 2, y: cy - fitted.height / 2, width: fitted.width, height: fitted.height))
+    case "callout": callout(m, box, context)
     default:  // An arrow.
       let sx: CGFloat = m.left ? -1 : 1, sy: CGFloat = m.down ? 1 : -1
       let tip = CGPoint(x: cx + sx * w / 2, y: cy + sy * h / 2)
@@ -307,6 +684,59 @@ final class PlanDrawing {
       }
       context.strokePath()
     }
+  }
+
+  private func strokes(_ m: PlanMark, _ box: CGRect, _ context: CGContext) {
+    for stroke in m.strokes {
+      let p = stroke.points.data.withUnsafeBytes { Array($0.bindMemory(to: Double.self)) }
+      let points = stride(from: 0, to: p.count - 1, by: 2).map {
+        CGPoint(x: box.minX + p[$0] * box.width, y: box.minY + p[$0 + 1] * box.height)
+      }
+      guard let first = points.first else { continue }
+      context.setStrokeColor(color(stroke.color).cgColor)
+      context.setLineWidth(stroke.width * box.width)
+      context.move(to: first)
+      // A dot needs a little length to be drawn.
+      if points.count == 1 { context.addLine(to: CGPoint(x: first.x + 0.01, y: first.y)) }
+      points.dropFirst().forEach { context.addLine(to: $0) }
+      context.strokePath()
+    }
+  }
+
+  /// A bubble with as large a text as fits.
+  private func callout(_ m: PlanMark, _ box: CGRect, _ context: CGContext) {
+    let body = CGRect(x: box.minX, y: box.minY, width: box.width, height: box.height * 0.85)
+    color(m.color).setFill()
+    UIBezierPath(roundedRect: body, cornerRadius: min(body.width, body.height) * 0.2).fill()
+    context.move(to: CGPoint(x: box.minX + box.width * 0.2, y: body.maxY - 1))
+    context.addLine(to: CGPoint(x: box.minX + box.width * 0.28, y: box.maxY))
+    context.addLine(to: CGPoint(x: box.minX + box.width * 0.38, y: body.maxY - 1))
+    context.closePath()
+    context.fillPath()
+    let style = NSMutableParagraphStyle()
+    style.alignment = .center
+    var points = body.height * 0.42
+    let width = body.width * 0.88
+    func text(_ string: String) -> NSAttributedString {
+      NSAttributedString(
+        string: string,
+        attributes: [
+          .font: UIFont.boldSystemFont(ofSize: points), .foregroundColor: color(m.ink), .paragraphStyle: style,
+        ])
+    }
+    let longest = m.text.split(whereSeparator: \.isWhitespace).max { $0.count < $1.count }
+    guard let longest else { return }
+    let options: NSStringDrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+    func height() -> CGFloat {
+      text(m.text).boundingRect(
+        with: CGSize(width: width, height: .greatestFiniteMagnitude), options: options, context: nil
+      ).height.rounded(.up)
+    }
+    while points > 4, height() > body.height * 0.86 || text(String(longest)).size().width > width { points *= 0.92 }
+    let tall = height()
+    text(m.text).draw(
+      with: CGRect(x: body.midX - width / 2, y: body.midY - tall / 2, width: width, height: tall),
+      options: options, context: nil)
   }
 
   private func draw(_ item: PlanText) {

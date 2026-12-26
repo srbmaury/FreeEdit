@@ -13,7 +13,10 @@
 - Narration does not lower the original sound; use Volume for that.
 - Hidden areas and shapes stay in one place; they do not follow something that moves. Clips added later are not covered by an area set for the whole video.
 - Blurred or pixelated text can sometimes be worked out. Black is the safe choice, and the app says so.
-- Annotations have no icons, callouts, pictures, drawings or animation yet.
+- The presenter's video keeps running when the main video is cut after adding it. Cut first, then add the presenter; the app says so.
+- The presenter and the background need a decoder and a person mask for every frame. They have only been timed on emulators on a fast Mac, so slow phones may stutter while previewing; exports would only take longer.
+- Person detection is made for one person facing the camera. Hair, hands and things people hold can be cut off.
+- A project file is as large as all of its media.
 - Overlapping texts also overlap on the timeline.
 - The photo picker hides real file names, so such projects are named by date.
 

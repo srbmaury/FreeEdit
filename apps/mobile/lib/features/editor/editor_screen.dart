@@ -15,11 +15,14 @@ import '../projects/project_tile.dart';
 import '../tools/tool.dart';
 import 'editor_controller.dart';
 import 'panels/clip_panels.dart';
+import 'panels/draw_panel.dart';
 import 'panels/marks_panel.dart';
 import 'panels/narration_panel.dart';
 import 'panels/panel.dart';
 import 'panels/silence_panel.dart';
 import 'panels/text_panels.dart';
+import 'panels/person_panels.dart';
+import 'panels/view_panels.dart';
 import 'timeline_view.dart';
 
 class EditorScreen extends ConsumerStatefulWidget {
@@ -46,8 +49,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   TextItem? _text;
   Narration? _narration;
   Mark? _mark;
+  Zoom? _zoom;
   int _opened = 0;
   final _guard = PanelGuard();
+
+  /// Turning the phone moves the open tool, and it must keep its unsaved work.
+  final _panelKey = GlobalKey();
 
   EditorController get _editor =>
       ref.read(editorProvider(widget.projectId).notifier);
@@ -78,11 +85,13 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     TextItem? text,
     Narration? narration,
     Mark? mark,
+    Zoom? zoom,
   }) async {
     // These tools hold all captions or marks, so they move to another one.
     final stays =
         tool == _tool &&
-        (tool == Tool.subtitles || text == null && mark != null);
+        (tool == Tool.subtitles ||
+            text == null && mark != null && tool != Tool.draw);
     if (!stays) {
       if (_tool != null && !await _guard.mayLeave(context)) return;
       if (!mounted) return;
@@ -98,6 +107,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       _text = text;
       _narration = narration;
       _mark = mark;
+      _zoom = zoom;
     });
   }
 
@@ -110,6 +120,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       _text = null;
       _narration = null;
       _mark = null;
+      _zoom = null;
     });
   }
 
@@ -298,7 +309,15 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       tool: _tool,
       onText: (t) =>
           _open(t?.isCaption == true ? Tool.subtitles : Tool.text, text: t),
-      onMark: (m) => _open(m.kind.hides ? Tool.hide : Tool.annotate, mark: m),
+      onMark: (m) => _open(
+        m.kind.hides
+            ? Tool.hide
+            : m.kind == MarkKind.drawing
+            ? Tool.draw
+            : Tool.annotate,
+        mark: m,
+      ),
+      onZoom: (z) => _open(Tool.zoom, zoom: z),
       onNarration: (n) => _open(Tool.narration, narration: n),
       onJoin: (index) {
         _editor.select(index);
@@ -324,7 +343,11 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         // Little is left when the keyboard is open or the phone is sideways.
         if (height > 380) timeline,
         Flexible(
-          child: PanelScope(guard: _guard, child: _panel(_tool!)),
+          child: PanelScope(
+            key: _panelKey,
+            guard: _guard,
+            child: _panel(_tool!),
+          ),
         ),
       ],
     );
@@ -337,8 +360,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
       Tool.merge => MergePanel(id, onClose: _close),
       Tool.transitions => TransitionsPanel(id, onClose: _close),
       Tool.crop => CropPanel(id, onClose: _close),
+      Tool.zoom => ZoomPanel(
+        id,
+        key: ValueKey(_opened),
+        item: _zoom,
+        onClose: _close,
+      ),
+      Tool.backdrop => BackdropPanel(id, onClose: _close),
+      Tool.presenter => PresenterPanel(id, onClose: _close),
+      Tool.background => BackgroundPanel(id, onClose: _close),
       Tool.speed => SpeedPanel(id, onClose: _close),
       Tool.volume => VolumePanel(id, onClose: _close),
+      Tool.sound => SoundPanel(id, onClose: _close),
       Tool.noise => NoisePanel(id, onClose: _close),
       Tool.filters => FilterPanel(id, onClose: _close),
       Tool.text => TextPanel(
@@ -359,6 +392,12 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
         hides: tool == Tool.hide,
         item: _mark,
         opened: _opened,
+        onClose: _close,
+      ),
+      Tool.draw => DrawPanel(
+        id,
+        key: ValueKey(_opened),
+        item: _mark,
         onClose: _close,
       ),
       Tool.narration => NarrationPanel(
@@ -429,12 +468,18 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
             ),
             tool(Tool.volume, enabled: audio),
             tool(Tool.noise, enabled: audio, label: 'Noise'),
+            tool(Tool.sound, enabled: state.doc.hasAudio, label: 'Fades'),
             tool(Tool.text, enabled: video),
             tool(Tool.narration),
             tool(Tool.hide, enabled: video),
             tool(Tool.annotate, enabled: video),
+            tool(Tool.draw, enabled: video),
             tool(Tool.speed),
             tool(Tool.crop, enabled: video),
+            tool(Tool.zoom, enabled: video),
+            tool(Tool.presenter, enabled: video),
+            tool(Tool.background, enabled: video),
+            tool(Tool.backdrop, enabled: video),
             tool(Tool.merge, label: 'Clips'),
             tool(Tool.transitions, enabled: state.doc.clips.length > 1),
             tool(Tool.silence, enabled: audio, label: 'Silence'),
@@ -458,7 +503,8 @@ class _Stage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(editorProvider(projectId));
     final editor = ref.read(editorProvider(projectId).notifier);
-    final canvas = state.shown.canvas;
+    final canvas = state.onScreen.outputFor(1080);
+    final inset = state.onScreen.inset;
     final Widget picture = !state.shown.hasVideo
         ? const Center(
             child: Icon(Icons.graphic_eq, size: 72, color: FeColors.audioWave),
@@ -472,8 +518,8 @@ class _Stage extends ConsumerWidget {
                       ? (d) => ref
                             .read(textDragProvider.notifier)
                             .move(
-                              d.delta.dx / box.maxWidth,
-                              d.delta.dy / box.maxHeight,
+                              d.delta.dx / (box.maxWidth * inset.w),
+                              d.delta.dy / (box.maxHeight * inset.h),
                             )
                       : null,
                   child: Semantics(
@@ -491,6 +537,10 @@ class _Stage extends ConsumerWidget {
                         ),
                         MarkOutline(
                           edit: ref.watch(markEditProvider(projectId)),
+                        ),
+                        DrawingBoard(
+                          edit: ref.watch(markEditProvider(projectId)),
+                          editor: editor,
                         ),
                       ],
                     ),

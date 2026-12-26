@@ -20,6 +20,7 @@ class EditorState {
     this.name = '',
     this.doc = const EditDoc(),
     this.draft,
+    this.view,
     this.selected = 0,
     this.canUndo = false,
     this.canRedo = false,
@@ -37,6 +38,9 @@ class EditorState {
   /// The saved edit, and the unsaved change an open tool is showing.
   final EditDoc doc;
   final EditDoc? draft;
+
+  /// What the preview shows instead while choosing a part of the picture.
+  final EditDoc? view;
   final int selected;
   final bool canUndo;
   final bool canRedo;
@@ -44,6 +48,7 @@ class EditorState {
   final PreviewTextures? textures;
 
   EditDoc get shown => draft ?? doc;
+  EditDoc get onScreen => view ?? shown;
   Clip get clip => shown.clips[selected];
 
   EditorState copyWith({
@@ -53,6 +58,7 @@ class EditorState {
     String? name,
     EditDoc? doc,
     EditDoc? Function()? draft,
+    EditDoc? Function()? view,
     int? selected,
     bool? canUndo,
     bool? canRedo,
@@ -65,6 +71,7 @@ class EditorState {
     name: name ?? this.name,
     doc: doc ?? this.doc,
     draft: draft == null ? this.draft : draft(),
+    view: view == null ? this.view : view(),
     selected: selected ?? this.selected,
     canUndo: canUndo ?? this.canUndo,
     canRedo: canRedo ?? this.canRedo,
@@ -143,7 +150,7 @@ class EditorController extends Notifier<EditorState> {
     }
     if (!ref.mounted) return;
     state = state.copyWith(missing: missing);
-    if (missing.isEmpty) _show(state.shown);
+    if (missing.isEmpty) _show(state.onScreen);
   }
 
   void _show(EditDoc doc, {int? atUs}) {
@@ -181,6 +188,7 @@ class EditorController extends Notifier<EditorState> {
     state = state.copyWith(
       doc: doc,
       draft: () => null,
+      view: () => null,
       selected: state.selected.clamp(0, doc.clips.length - 1),
       canUndo: _history.canUndo,
       canRedo: _history.canRedo,
@@ -199,22 +207,34 @@ class EditorController extends Notifier<EditorState> {
     _sync(atUs: atUs);
   }
 
-  /// Shows a change while a tool is open, without saving it.
-  void tryOut(EditDoc doc) {
-    state = state.copyWith(draft: () => doc);
+  /// Shows a change while a tool is open, without saving it. The preview can
+  /// show another [view] of it.
+  void tryOut(EditDoc doc, {EditDoc? view}) {
+    state = state.copyWith(draft: () => doc, view: () => view);
+    _showSoon();
+  }
+
+  /// Changes only what the preview shows. Null goes back to the edit itself.
+  void lookAt(EditDoc? view) {
+    if (view == null && state.view == null) return;
+    state = state.copyWith(view: () => view);
+    _showSoon();
+  }
+
+  void _showSoon() {
     _previewTimer?.cancel();
     _previewTimer = Timer(
       const Duration(milliseconds: 150),
-      () => _show(state.shown),
+      () => _show(state.onScreen),
     );
   }
 
   /// Shows a change without saving it and plays it from [atUs].
   void audition(EditDoc doc, int atUs) {
     _previewTimer?.cancel();
-    state = state.copyWith(draft: () => doc);
+    state = state.copyWith(draft: () => doc, view: () => null);
     _show(doc, atUs: atUs);
-    play();
+    _platform(_media.host.play());
   }
 
   void applyDraft() {
@@ -222,9 +242,9 @@ class EditorController extends Notifier<EditorState> {
   }
 
   void discardDraft() {
-    if (state.draft == null) return;
+    if (state.draft == null && state.view == null) return;
     _previewTimer?.cancel();
-    state = state.copyWith(draft: () => null);
+    state = state.copyWith(draft: () => null, view: () => null);
     _show(state.doc);
   }
 
@@ -328,7 +348,13 @@ class EditorController extends Notifier<EditorState> {
     );
   }
 
-  void play() => _platform(_media.host.play());
+  /// Plays on, or from the start again at the end. After an edit there, the
+  /// player is a moment before the end, so it can't tell by itself.
+  void play() {
+    if (preview.value.positionUs > state.shown.durationUs - 100000) seek(0);
+    _platform(_media.host.play());
+  }
+
   void pause() => _platform(_media.host.pause());
 
   void seek(int us) {

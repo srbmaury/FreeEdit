@@ -1,6 +1,6 @@
 # FreeEdit for Android and iPhone
 
-Edits videos on the phone: trim, split, join, crop, speed, volume, text, subtitles, filters and silence removal. Exports MP4 or M4A without a watermark. Nothing is uploaded.
+Edits videos on the phone: trim, split, join, crop, zoom, speed, volume, text, subtitles, narration, drawings and other graphics, filters, silence and noise removal, a presenter in a second video, and background replacement. Exports MP4 or M4A without a watermark. Nothing is uploaded.
 
 ## Run
 

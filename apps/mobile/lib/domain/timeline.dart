@@ -67,6 +67,19 @@ extension Timeline on EditDoc {
           ))
             _onFootage(m, result).copyWith(startUs: start, endUs: end),
       ],
+      zooms: [
+        for (final z in zooms)
+          if (_follow(z.startUs, z.endUs, result) case (final start, final end))
+            z.copyWith(startUs: start, endUs: end),
+      ],
+      // Like speech, it stays with the moment where it starts.
+      presenter: () => switch (presenter) {
+        final p? => p.copyWith(
+          startUs:
+              _follow(p.startUs, p.startUs + p.outUs - p.inUs, result)?.$1 ?? 0,
+        ),
+        null => null,
+      },
     );
   }
 
@@ -76,30 +89,48 @@ extension Timeline on EditDoc {
     return next.copyWith(marks: [for (final m in marks) _onFootage(m, next)]);
   }
 
-  /// Where a clip's picture lies on the canvas, in fractions of the canvas.
-  ({double x, double y, double w, double h})? _picture(Clip clip) {
+  /// Shows other parts of the recordings. Marks stay on the footage under them.
+  EditDoc withCrop(Crop crop, {int? only}) => withClips([
+    for (final (i, c) in clips.indexed)
+      only == null || only == i ? c.copyWith(crop: crop) : c,
+  ]);
+
+  /// Where a clip's whole picture lies on the canvas, in fractions of the
+  /// canvas. Parts that are cropped away can lie outside it.
+  ({double x, double y, double w, double h})? picture(Clip clip) {
     final c = canvas, s = source(clip);
     if (c.width == 0 || c.height == 0 || s.width == 0 || s.height == 0) {
       return null;
     }
-    final across = c.width / s.width, along = c.height / s.height;
+    final crop = clip.crop;
+    final across = c.width / (s.width * crop.w);
+    final along = c.height / (s.height * crop.h);
     final k = (fit == FitMode.fit) == (across < along) ? across : along;
     final w = s.width * k / c.width, h = s.height * k / c.height;
-    return (x: (1 - w) / 2, y: (1 - h) / 2, w: w, h: h);
+    return (
+      x: .5 - (crop.x + crop.w / 2) * w,
+      y: .5 - (crop.y + crop.h / 2) * h,
+      w: w,
+      h: h,
+    );
   }
 
   /// Moves [mark] with the footage under it when the canvas changes. A mark over
   /// clips that move differently grows to cover all of them.
   Mark _onFootage(Mark mark, EditDoc next) {
-    if (next.fit == fit && next.canvas == canvas) return mark;
     double? left, top, right, bottom;
+    var moved = false;
     for (var i = 0; i < clips.length; i++) {
       final start = clipStartUs(i);
       if (mark.startUs >= start + clips[i].durationUs || mark.endUs <= start) {
         continue;
       }
-      final a = _picture(clips[i]), b = next._picture(clips[i]);
+      final after = next.clips
+          .where((c) => _sameFootage(clips[i], c))
+          .firstOrNull;
+      final a = picture(clips[i]), b = next.picture(after ?? clips[i]);
       if (a == null || b == null) continue;
+      if (a != b) moved = true;
       final l = b.x + (mark.x - mark.w / 2 - a.x) / a.w * b.w;
       final t = b.y + (mark.y - mark.h / 2 - a.y) / a.h * b.h;
       final r = l + mark.w / a.w * b.w, d = t + mark.h / a.h * b.h;
@@ -109,7 +140,11 @@ extension Timeline on EditDoc {
       bottom = bottom == null ? d : math.max(bottom, d);
       if (!mark.kind.hides) break;
     }
-    if (left == null || top == null || right == null || bottom == null) {
+    if (!moved ||
+        left == null ||
+        top == null ||
+        right == null ||
+        bottom == null) {
       return mark;
     }
     return mark.copyWith(
@@ -117,6 +152,8 @@ extension Timeline on EditDoc {
       y: (top + bottom) / 2,
       w: right - left,
       h: bottom - top,
+      moveX: mark.w > 0 ? mark.moveX * (right - left) / mark.w : 0,
+      moveY: mark.h > 0 ? mark.moveY * (bottom - top) / mark.h : 0,
     );
   }
 

@@ -223,44 +223,6 @@ class _TimeFieldState extends State<TimeField> {
   );
 }
 
-class CropPanel extends _Panel {
-  const CropPanel(super.projectId, {super.key, required super.onClose});
-  @override
-  ConsumerState<CropPanel> createState() => _CropPanelState();
-}
-
-class _CropPanelState extends ConsumerState<CropPanel> with _Editing {
-  @override
-  Widget build(BuildContext context) {
-    final s = state;
-    return ToolPanel(
-      title: 'Crop',
-      hint: 'Choose a canvas ratio for the whole project.',
-      onClose: widget.onClose,
-      onApply: s.draft == null ? null : editor.applyDraft,
-      children: [
-        ChoiceRow(
-          label: 'Ratio',
-          options: {for (final r in CanvasRatio.values) r: r.label},
-          value: s.shown.ratio,
-          onChanged: (v) =>
-              editor.tryOut(s.doc.withCanvas(ratio: v, fit: s.shown.fit)),
-        ),
-        ChoiceRow(
-          label: 'When the shape is different',
-          options: const {
-            FitMode.fit: 'Fit, with bars',
-            FitMode.fill: 'Fill, cut edges',
-          },
-          value: s.shown.fit,
-          onChanged: (v) =>
-              editor.tryOut(s.doc.withCanvas(ratio: s.shown.ratio, fit: v)),
-        ),
-      ],
-    );
-  }
-}
-
 class SpeedPanel extends _Panel {
   const SpeedPanel(super.projectId, {super.key, required super.onClose});
   @override
@@ -359,6 +321,57 @@ class _VolumePanelState extends ConsumerState<VolumePanel> with _Editing {
             setState(() => _all = v);
             set(volume);
           },
+        ),
+      ],
+    );
+  }
+}
+
+class SoundPanel extends _Panel {
+  const SoundPanel(super.projectId, {super.key, required super.onClose});
+  @override
+  ConsumerState<SoundPanel> createState() => _SoundPanelState();
+}
+
+class _SoundPanelState extends ConsumerState<SoundPanel> with _Editing {
+  @override
+  Widget build(BuildContext context) {
+    final s = state;
+    final doc = s.shown;
+    String seconds(double v) =>
+        v == 0 ? 'Off' : '${(v / 1000000).toStringAsFixed(1)} s';
+    return ToolPanel(
+      title: 'Level & fades',
+      hint: 'These change the sound of the whole project.',
+      onClose: widget.onClose,
+      onApply: s.draft == null ? null : editor.applyDraft,
+      children: [
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Even out speech'),
+          subtitle: const Text(
+            'Makes quiet voices louder and loud ones quieter.',
+          ),
+          value: doc.levelSpeech,
+          onChanged: (v) => editor.tryOut(doc.copyWith(levelSpeech: v)),
+        ),
+        LabeledSlider(
+          label: 'Fade in',
+          value: doc.fadeInUs.toDouble(),
+          min: 0,
+          max: kMaxSoundFadeUs.toDouble(),
+          divisions: 50,
+          format: seconds,
+          onChanged: (v) => editor.tryOut(doc.copyWith(fadeInUs: v.round())),
+        ),
+        LabeledSlider(
+          label: 'Fade out',
+          value: doc.fadeOutUs.toDouble(),
+          min: 0,
+          max: kMaxSoundFadeUs.toDouble(),
+          divisions: 50,
+          format: seconds,
+          onChanged: (v) => editor.tryOut(doc.copyWith(fadeOutUs: v.round())),
         ),
       ],
     );

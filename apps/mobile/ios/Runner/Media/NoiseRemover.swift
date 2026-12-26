@@ -1,23 +1,24 @@
 import AVFoundation
 
-/// Makes a copy of a clip's sound without background noise. The preview and the
+/// Makes a copy of a clip's sound without background noise or with even speech. The preview and the
 /// export play that copy, so both sound the same. Copies are kept for reuse.
 enum NoiseRemover {
   private static let rate = 48_000
   private static let limit: Int64 = 1_000_000_000
 
-  /// Sound from [inUs] to [outUs], starting at zero. [keep] is the share of the original left in.
+  /// Sound from [inUs] to [outUs], starting at zero. [keep] is the share of
+  /// the original left in, or nil to leave the noise alone.
   static func clean(
-    _ uri: String, inUs: Int64, outUs: Int64, keep: Double, progress: (Double) -> Void
+    _ uri: String, inUs: Int64, outUs: Int64, keep: Double?, level: Bool, progress: (Double) -> Void
   ) async throws -> AVURLAsset {
     let dir = try Folder.denoised.create()
     let source = try MediaFiles.existing(uri)
-    let name = MediaFiles.key("\(uri)|\(MediaFiles.size(source))|\(inUs)|\(outUs)|\(keep)")
+    let name = MediaFiles.key("\(uri)|\(MediaFiles.size(source))|\(inUs)|\(outUs)|\(keep ?? -1)|\(level)")
     var file = dir.appendingPathComponent(name + ".caf")
     if !FileManager.default.fileExists(atPath: file.path) {
       let part = dir.appendingPathComponent(UUID().uuidString + ".caf")
       defer { try? FileManager.default.removeItem(at: part) }
-      try write(await MediaFiles.open(source), to: part, inUs: inUs, outUs: outUs, keep: keep, progress: progress)
+      try write(await MediaFiles.open(source), to: part, inUs: inUs, outUs: outUs, keep: keep, level: level, progress: progress)
       if !FileManager.default.fileExists(atPath: file.path) {
         try FileManager.default.moveItem(at: part, to: file)
       }
@@ -30,17 +31,19 @@ enum NoiseRemover {
   }
 
   private static func write(
-    _ source: AVURLAsset, to file: URL, inUs: Int64, outUs: Int64, keep: Double, progress: (Double) -> Void
+    _ source: AVURLAsset, to file: URL, inUs: Int64, outUs: Int64, keep: Double?, level: Bool,
+    progress: (Double) -> Void
   ) throws {
     let hop = NoiseModel.hop
     // The model needs a moment to learn the noise, so it starts a little early.
-    let from = max(0, inUs - 1_000_000)
+    let from = keep == nil ? inUs : max(0, inUs - 1_000_000)
     func frames(_ us: Int64) -> Int { Int((Double(us) * Double(rate) / 1_000_000).rounded()) }
-    var skip = frames(inUs - from) + NoiseModel.delay
+    var skip = frames(inUs - from) + (keep == nil ? 0 : NoiseModel.delay)
     var left = frames(outUs - inUs)
     let total = max(1, left)
 
-    var model: NoiseModel!
+    var model: NoiseModel?
+    var leveler: SpeechLeveler?
     var output: AVAudioFile?
     var buffer: AVAudioPCMBuffer!
     var pending: [Int16] = []
@@ -50,12 +53,16 @@ enum NoiseRemover {
 
     func open(_ count: Int) throws {
       channels = count
-      guard let made = NoiseModel(channels: count),
+      if keep != nil {
+        model = NoiseModel(channels: count)
+        if model == nil { throw mediaError("noise", "Noise removal could not start.") }
+      }
+      if level { leveler = SpeechLeveler(rate: rate, channels: count) }
+      guard
         let format = AVAudioFormat(
           commonFormat: .pcmFormatInt16, sampleRate: Double(rate), channels: AVAudioChannelCount(count),
           interleaved: true)
       else { throw mediaError("noise", "Noise removal could not start.") }
-      model = made
       clean = [Int16](repeating: 0, count: hop * count)
       output = try AVAudioFile(
         forWriting: file, settings: format.settings, commonFormat: .pcmFormatInt16, interleaved: true)
@@ -66,8 +73,13 @@ enum NoiseRemover {
       var offset = 0
       while pending.count - offset >= hop * channels, left > 0 {
         pending.withUnsafeBufferPointer { p in
-          model.process(p.baseAddress! + offset, output: &clean, keep: Float(keep))
+          if let model, let keep {
+            model.process(p.baseAddress! + offset, output: &clean, keep: Float(keep))
+          } else {
+            clean.withUnsafeMutableBufferPointer { $0.baseAddress!.update(from: p.baseAddress! + offset, count: $0.count) }
+          }
         }
+        leveler?.process(&clean, frames: hop)
         offset += hop * channels
         let drop = min(skip, hop)
         skip -= drop

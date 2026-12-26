@@ -32,6 +32,9 @@ void registerLicenses() => LicenseRegistry.addLicense(() async* {
   yield await entry(const [
     'DeepFilterNet3 (noise removal model)',
   ], 'deepfilternet');
+  yield await entry(const [
+    'MediaPipe Selfie Segmenter (person model)',
+  ], 'apache-2.0');
   if (defaultTargetPlatform != TargetPlatform.android) return;
   yield await entry(_androidApache, 'apache-2.0');
   yield await entry(const ['Checker Framework'], 'checker-framework');

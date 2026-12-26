@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
 import '../../data/project_repository.dart';
+import '../../domain/icons.dart';
 import '../../domain/project.dart';
 import 'media_api.g.dart';
 
@@ -69,14 +71,26 @@ class MediaEngine implements MediaEvents {
       ? e.message
       : 'Something went wrong. Please try again.';
 
+  /// Black or white, whichever can be read on [color].
+  static int _ink(int color) {
+    final r = color >> 16 & 255, g = color >> 8 & 255, b = color & 255;
+    return .299 * r + .587 * g + .114 * b > 160 ? 0xFF171717 : 0xFFFFFFFF;
+  }
+
+  static int _ease(Zoom z) => math.min(kZoomEaseUs, (z.endUs - z.startUs) ~/ 2);
+
   static EditPlan plan(EditDoc doc, {int shortSide = 1080}) {
     final canvas = doc.canvasFor(shortSide);
+    final output = doc.outputFor(shortSide), inset = doc.inset;
     return EditPlan(
       width: canvas.width,
       height: canvas.height,
       fill: doc.fit == FitMode.fill,
       hasVideo: doc.hasVideo,
       hasAudio: doc.hasAudio,
+      levelSpeech: doc.levelSpeech,
+      fadeInUs: math.min(doc.fadeInUs, doc.durationUs ~/ 2),
+      fadeOutUs: math.min(doc.fadeOutUs, doc.durationUs ~/ 2),
       clips: [
         for (final c in doc.clips)
           PlanClip(
@@ -87,10 +101,14 @@ class MediaEngine implements MediaEvents {
             speed: c.speed,
             fadeUs: c.fadeUs,
             hasAudio: doc.source(c).hasAudio,
-            volume: c.volume,
+            volume: doc.presenter?.muteMain == true ? 0 : c.volume,
             noiseKept: c.noise.kept,
             look: c.look.name,
             lookIntensity: c.lookIntensity,
+            cropX: c.crop.x,
+            cropY: c.crop.y,
+            cropW: c.crop.w,
+            cropH: c.crop.h,
           ),
       ],
       marks: [
@@ -104,8 +122,85 @@ class MediaEngine implements MediaEvents {
             color: m.color,
             left: m.left,
             down: m.down,
+            text: m.text,
+            uri: m.uri,
+            ink: _ink(m.color),
+            strokes: [
+              for (final s
+                  in m.kind == MarkKind.icon
+                      ? iconStrokes(m.icon, _ink(m.color))
+                      : m.strokes)
+                PlanStroke(
+                  points: Float64List.fromList(s.points),
+                  width: s.width,
+                  color: s.color,
+                ),
+            ],
+            fades: m.motion == MarkMotion.fade || m.motion == MarkMotion.slide,
+            slideX: m.motion == MarkMotion.slide ? -math.min(.15, m.w * .4) : 0,
+            moveX: m.motion == MarkMotion.move ? m.moveX : 0,
+            moveY: m.motion == MarkMotion.move ? m.moveY : 0,
+            easeUs: math.min(kMotionEaseUs, (m.endUs - m.startUs) ~/ 2),
             startUs: m.startUs,
             endUs: m.endUs,
+          ),
+      ],
+      background: switch (doc.background) {
+        final b? when doc.hasVideo => PlanBackground(
+          mode: b.mode.name,
+          blur: b.blur,
+          color: b.color,
+          uri: b.uri,
+        ),
+        _ => null,
+      },
+      presenter: switch (doc.presenter) {
+        final p? when doc.presenterShown => PlanPresenter(
+          uri: doc.presenterSource!.uri,
+          sourceDurationUs: doc.presenterSource!.durationUs,
+          startUs: p.startUs,
+          inUs: p.inUs,
+          outUs: math.min(p.outUs, p.inUs + doc.durationUs - p.startUs),
+          x: p.x,
+          y: p.y,
+          w: p.w,
+          h: p.h,
+          radius: switch (p.shape) {
+            PresenterShape.box => 0,
+            PresenterShape.rounded => .12,
+            PresenterShape.circle => .5,
+          },
+          outline: p.outline,
+          effect: p.effect.name,
+          hasAudio: doc.presenterHeard,
+          volume: p.volume,
+        ),
+        _ => null,
+      },
+      backdrop: switch (doc.backdrop) {
+        final b? when doc.hasVideo => PlanBackdrop(
+          width: output.width,
+          height: output.height,
+          insetW: inset.w,
+          insetH: inset.h,
+          radius: b.radius,
+          shadow: b.shadow,
+          color: b.color,
+          uri: b.uri,
+        ),
+        _ => null,
+      },
+      zooms: [
+        for (final z in doc.zooms)
+          PlanZoom(
+            startUs: z.startUs,
+            endUs: z.endUs,
+            // A zoom from the start or to the end has nothing to move from.
+            easeInUs: z.startUs == 0 ? 0 : _ease(z),
+            easeOutUs: z.endUs >= doc.durationUs ? 0 : _ease(z),
+            scale: z.scale,
+            x: z.x,
+            y: z.y,
           ),
       ],
       narrations: [

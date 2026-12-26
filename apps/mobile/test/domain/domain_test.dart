@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:freeedit/domain/format.dart';
 import 'package:freeedit/domain/history.dart';
+import 'package:freeedit/domain/icons.dart';
 import 'package:freeedit/domain/project.dart';
 import 'package:freeedit/domain/silence.dart';
 import 'package:freeedit/domain/srt.dart';
@@ -193,6 +194,59 @@ void main() {
     expect(time(moved), (0, 5 * s));
   });
 
+  test('cropping changes the canvas and keeps marks on the footage', () {
+    const crop = Crop(.25, 0, .5, 1);
+    final doc = two().copyWith(
+      marks: const [
+        Mark(
+          id: 'm',
+          kind: MarkKind.black,
+          startUs: 0,
+          endUs: 2 * s,
+          x: .5,
+          y: .5,
+          w: .2,
+          h: .2,
+        ),
+      ],
+    );
+    final cropped = doc.withCrop(crop);
+    expect(cropped.canvas, (width: 960, height: 1080));
+    final mark = cropped.marks.single;
+    // The same pixels are now twice as wide a share of the picture.
+    List<Matcher> near(List<double> values) => [
+      for (final v in values) closeTo(v, 1e-9),
+    ];
+    expect([mark.x, mark.y, mark.w, mark.h], near([.5, .5, .4, .2]));
+    final back = cropped.withCrop(Crop.none).marks.single;
+    expect([back.x, back.w], near([.5, .2]));
+    // A mark on what was cropped away goes with it instead of moving inside.
+    final outside = doc
+        .copyWith(marks: [doc.marks.single.copyWith(x: .05)])
+        .withCrop(crop);
+    expect(outside.marks.single.x, lessThan(0));
+  });
+
+  test('zooms follow their footage and stay inside the picture', () {
+    const zoom = Zoom(id: 'z', startUs: 11 * s, endUs: 13 * s, scale: 2);
+    final doc = two().copyWith(zooms: [zoom]).trim(0, 4 * s, 10 * s);
+    expect(doc.zooms.single.startUs, 7 * s);
+    expect(doc.deleteClip(1).zooms, isEmpty);
+    final moved = zoom.copyWith(x: 0, y: 1);
+    expect((moved.x, moved.y), (.25, .75));
+    final whole = MediaEngine.plan(
+      two().copyWith(zooms: [zoom.copyWith(startUs: 0, endUs: 16 * s)]),
+    ).zooms.single;
+    expect((whole.easeInUs, whole.easeOutUs), (0, 0));
+    expect(MediaEngine.plan(doc).zooms.single.easeInUs, kZoomEaseUs);
+    final saved = EditDoc.fromJson(
+      jsonDecode(jsonEncode(doc.withCrop(const Crop(.1, .2, .3, .4)).toJson()))
+          as Map<String, Object?>,
+    );
+    expect(saved.zooms.single.scale, 2);
+    expect(saved.clips.first.crop, const Crop(.1, .2, .3, .4));
+  });
+
   test('narration follows its footage and ends with the project', () {
     const n = Narration(
       id: 'n',
@@ -288,6 +342,131 @@ void main() {
     expect(NoiseRemoval.off.kept, null);
     expect(NoiseRemoval.strongest.kept, 0);
     expect(NoiseRemoval.natural.kept, closeTo(.126, .001));
+  });
+
+  test('sound fades are saved and never overlap', () {
+    final doc = two()
+        .trim(0, 0, 2 * s)
+        .deleteClip(1)
+        .copyWith(levelSpeech: true, fadeInUs: 5 * s, fadeOutUs: s ~/ 2);
+    final plan = MediaEngine.plan(doc);
+    expect((plan.fadeInUs, plan.fadeOutUs), (1 * s, s ~/ 2));
+    final saved = EditDoc.fromJson(doc.toJson());
+    expect((saved.levelSpeech, saved.fadeInUs), (true, 5 * s));
+    final old = two().toJson()
+      ..removeWhere((k, _) => k == 'fadeInUs' || k == 'levelSpeech');
+    expect(EditDoc.fromJson(old).fadeInUs, 0);
+  });
+
+  test('graphics are saved and reach the engine', () {
+    const mark = Mark(
+      id: 'm',
+      kind: MarkKind.drawing,
+      startUs: 0,
+      endUs: 2 * s,
+      w: .5,
+      motion: MarkMotion.move,
+      moveX: .2,
+      strokes: [
+        Stroke([0, 0, .5, 1], .02, 0xFFFFFFFF),
+      ],
+    );
+    final doc = two().copyWith(
+      marks: [
+        mark,
+        const Mark(
+          id: 'i',
+          kind: MarkKind.icon,
+          startUs: 0,
+          endUs: s,
+          icon: 'star',
+          motion: MarkMotion.slide,
+        ),
+      ],
+    );
+    final saved = EditDoc.fromJson(
+      jsonDecode(jsonEncode(doc.toJson())) as Map<String, Object?>,
+    );
+    expect(saved.marks.first.strokes.single.points, [0, 0, .5, 1]);
+    expect(saved.marks.last.icon, 'star');
+    final plan = MediaEngine.plan(saved).marks;
+    expect((plan.first.moveX, plan.first.fades), (.2, false));
+    expect((plan.last.fades, plan.last.slideX), (true, -.15));
+    expect(plan.last.strokes.single.points.length, 22);
+    // A drawing keeps its place on the footage, and so does its movement.
+    final cropped = doc.withCrop(const Crop(.25, 0, .5, 1)).marks.first;
+    expect([cropped.w, cropped.moveX], [closeTo(1, 1e-9), closeTo(.4, 1e-9)]);
+    for (final name in kIcons.keys) {
+      for (final line in iconStrokes(name, 0)) {
+        expect(line.points, everyElement(inInclusiveRange(.1, .9)));
+      }
+    }
+  });
+
+  test('a backdrop has its own shape and keeps the picture whole', () {
+    final doc = two().copyWith(
+      backdrop: () => const Backdrop(ratio: CanvasRatio.vertical, padding: .1),
+    );
+    expect(doc.canvas, (width: 1920, height: 1080));
+    expect(doc.outputFor(720), (width: 720, height: 1280));
+    expect(doc.inset.w, closeTo(.8, .001));
+    expect(doc.inset.h * 1280 / (doc.inset.w * 720), closeTo(9 / 16, .01));
+    final saved = EditDoc.fromJson(
+      jsonDecode(jsonEncode(doc.toJson())) as Map<String, Object?>,
+    );
+    expect(saved.backdrop!.ratio, CanvasRatio.vertical);
+    expect(saved.flat.backdrop, null);
+    expect(two().inset, (w: 1.0, h: 1.0));
+    expect(MediaEngine.plan(two()).backdrop, null);
+  });
+
+  test('a presenter stays on the picture and with its moment', () {
+    final doc = two();
+    const second = MediaSource(
+      id: 'cam',
+      uri: 'file:///cam',
+      name: 'cam.mp4',
+      durationUs: 4000000,
+      width: 640,
+      height: 480,
+      hasVideo: true,
+      hasAudio: true,
+    );
+    final with_ = doc.copyWith(
+      sources: [...doc.sources, second],
+      presenter: () => Presenter(
+        sourceId: 'cam',
+        startUs: doc.durationUs - 1000000,
+        inUs: 500000,
+        outUs: 4000000,
+        x: .8,
+        y: .8,
+        w: .3,
+        h: .3,
+        muteMain: true,
+      ),
+      background: () =>
+          const Background(mode: BackgroundMode.image, uri: 'file:///wall'),
+    );
+    final p = MediaEngine.plan(with_).presenter!;
+    expect(p.outUs - p.inUs, 1000000, reason: 'ends with the project');
+    expect(MediaEngine.plan(with_).clips.map((c) => c.volume), everyElement(0));
+    expect(with_.hasAudio, true);
+    expect(with_.uris, containsAll(['file:///cam', 'file:///wall']));
+    expect(with_.tidy.sources, hasLength(with_.sources.length));
+    expect(
+      with_.copyWith(presenter: () => null).tidy.sources,
+      isNot(contains(second)),
+    );
+    final moved = with_.presenter!.copyWith(x: 2, w: 5);
+    expect((moved.x, moved.w), (.5, 1.0));
+    final saved = EditDoc.fromJson(
+      jsonDecode(jsonEncode(with_.toJson())) as Map<String, Object?>,
+    );
+    expect(jsonEncode(saved.toJson()), jsonEncode(with_.toJson()));
+    // Footage before it is cut away, so it starts earlier.
+    final cut = with_.trim(0, 1000000, with_.clips.first.outUs);
+    expect(cut.presenter!.startUs, with_.presenter!.startUs - 1000000);
   });
 
   test('history is bounded and clears redo on a new edit', () {

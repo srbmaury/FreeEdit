@@ -22,4 +22,22 @@ void HideArea(uint8_t *pixels, size_t bytesPerRow, int left, int top, int right,
 - (void)process:(const int16_t *)input output:(int16_t *)output keep:(float)keep;
 @end
 
+/// Tells people from what is behind them, shared with Android. One for each video.
+@interface PersonFinder : NSObject
+@property(class, readonly) NSInteger side;
+/// Null if the model is missing.
+- (nullable instancetype)init;
+
+/// `bgra` holds side x side pixels. Returns side x side bytes, from 0 to 255 for a
+/// person. The mask follows the last one a little unless `fresh`.
+- (NSData *)find:(const uint8_t *)bgra bytesPerRow:(size_t)bytesPerRow fresh:(BOOL)fresh;
+@end
+
+/// Brings quiet and loud speech closer together, shared with Android.
+@interface SpeechLeveler : NSObject
+- (instancetype)initWithRate:(NSInteger)rate channels:(NSInteger)channels;
+/// Interleaved samples, changed in place.
+- (void)process:(int16_t *)samples frames:(NSInteger)frames;
+@end
+
 NS_ASSUME_NONNULL_END

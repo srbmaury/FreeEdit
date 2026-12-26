@@ -78,9 +78,11 @@ class PreviewEngine(
     private fun load(play: Boolean) {
         val next = plan ?: return
         // The texture never needs more pixels than a phone screen shows.
-        val scale = min(1.0, 1080.0 / max(1, min(next.width, next.height)))
-        val w = max(2, (next.width * scale).roundToInt())
-        val h = max(2, (next.height * scale).roundToInt())
+        val width = next.backdrop?.width ?: next.width
+        val height = next.backdrop?.height ?: next.height
+        val scale = min(1.0, 1080.0 / max(1, min(width, height)))
+        val w = max(2, (width * scale).roundToInt())
+        val h = max(2, (height * scale).roundToInt())
         try {
             val p = player ?: CompositionPlayer.Builder(context)
                 .setAudioAttributes(

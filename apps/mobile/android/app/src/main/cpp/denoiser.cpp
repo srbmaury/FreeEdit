@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "half.h"
+
 namespace freeedit {
 namespace {
 
@@ -33,20 +35,6 @@ constexpr float kAlpha = .99f;
 constexpr float kPi = 3.14159265358979323846f;
 constexpr int kWidths[kBands] = {2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 5, 5, 7,
                                  7, 8, 10, 12, 13, 15, 18, 20, 24, 28, 31, 37, 42, 50, 56, 67};
-
-float half(uint16_t h) {
-  const uint32_t sign = uint32_t(h & 0x8000) << 16;
-  const int exponent = (h >> 10) & 31;
-  const uint32_t fraction = h & 1023;
-  if (exponent == 0) {
-    const float v = std::ldexp(float(fraction), -24);
-    return sign ? -v : v;
-  }
-  const uint32_t bits = sign | uint32_t(exponent + 112) << 23 | fraction << 13;
-  float v;
-  std::memcpy(&v, &bits, 4);
-  return v;
-}
 
 using Floats = std::vector<float>;
 

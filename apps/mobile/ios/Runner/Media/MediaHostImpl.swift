@@ -98,6 +98,32 @@ final class MediaHostImpl: MediaHost {
     }
   }
 
+  func saveProject(fileName: String, header: String, uris: [String], target: String?) async throws -> Bool {
+    if let target {
+      try await known { try ProjectFiles.write(to: MediaFiles.url(target), header: header, uris: uris) }
+      return true
+    }
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let file = folder.appendingPathComponent(fileName)
+    try await known {
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      try ProjectFiles.write(to: file, header: header, uris: uris)
+    }
+    return try await MainActor.run { () -> MediaPickers in
+      if pickers == nil { pickers = MediaPickers() }
+      return pickers!
+    }.export(file)
+  }
+
+  func openProject(uri: String) async throws -> OpenedProject {
+    try await known {
+      // Only the files inside it are needed.
+      defer { MediaHostImpl.delete(uri) }
+      return try ProjectFiles.read(MediaFiles.existing(uri))
+    }
+  }
+
   func saveSpeech(uri: String, fileName: String) async throws -> String {
     let speech = try MediaFiles.existing(uri)
     // Copied first, because the project keeps the original.
@@ -119,12 +145,15 @@ final class MediaHostImpl: MediaHost {
     if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
   }
 
-  func keepNarrations(uris: [String]) throws {
+  func keepExtras(uris: [String]) throws {
     let keep = Set(uris.compactMap { try? MediaFiles.url($0).lastPathComponent })
     DispatchQueue.global(qos: .utility).async {
       let files = try? FileManager.default.contentsOfDirectory(
         at: Folder.media.url, includingPropertiesForKeys: [.contentModificationDateKey])
-      for file in files ?? [] where file.lastPathComponent.hasPrefix(MediaHostImpl.narration) {
+      for file in files ?? [] 
+      where file.lastPathComponent.hasPrefix(MediaHostImpl.narration)
+        || file.lastPathComponent.hasPrefix(MediaPickers.picture)
+      {
         let made = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
         if let made, made < Date() - 3600, !keep.contains(file.lastPathComponent) {
           try? FileManager.default.removeItem(at: file)

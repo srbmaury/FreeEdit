@@ -25,6 +25,7 @@ class TimelineView extends ConsumerStatefulWidget {
     required this.onJoin,
     required this.onNarration,
     required this.onMark,
+    required this.onZoom,
     this.tool,
   });
 
@@ -37,13 +38,16 @@ class TimelineView extends ConsumerStatefulWidget {
   bool _shows(Set<Tool> tools) => tool == null || tools.contains(tool);
   bool get _texts => _shows(const {Tool.text, Tool.subtitles});
   bool get _narrations => _shows(const {Tool.narration});
-  bool _marks(bool hides) => _shows({hides ? Tool.hide : Tool.annotate});
+  bool get _zooms => _shows(const {Tool.zoom});
+  bool _marks(bool hides) =>
+      _shows(hides ? const {Tool.hide} : const {Tool.annotate, Tool.draw});
   final ValueChanged<TextItem?> onText;
 
   /// Called with the clip after the join that was tapped.
   final ValueChanged<int> onJoin;
   final ValueChanged<Narration> onNarration;
   final ValueChanged<Mark> onMark;
+  final ValueChanged<Zoom> onZoom;
 
   @override
   ConsumerState<TimelineView> createState() => _TimelineViewState();
@@ -116,6 +120,7 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         _gap +
         (widget._texts ? _text + _gap : 0) +
         (widget._narrations && doc.narrations.isNotEmpty ? _text + _gap : 0) +
+        (widget._zooms && doc.zooms.isNotEmpty ? _text + _gap : 0) +
         [true, false]
                 .where(
                   (hides) =>
@@ -437,6 +442,17 @@ class _TimelineViewState extends ConsumerState<TimelineView> {
         FeColors.textTrack,
       );
     }
+    row(
+      widget._zooms ? doc.zooms : const <Zoom>[],
+      'Zoom',
+      (z) => (
+        start: z.startUs,
+        end: z.endUs,
+        text: 'Zoom ${z.scale.toStringAsFixed(1)}×',
+      ),
+      widget.onZoom,
+      FeColors.textTrack,
+    );
     return Stack(clipBehavior: ui.Clip.none, children: children);
   }
 

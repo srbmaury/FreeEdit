@@ -11,14 +11,26 @@ import 'package:pigeon/pigeon.dart';
     kotlinOptions: KotlinOptions(package: 'com.srbmaury.freeedit.media'),
   ),
 )
-enum PickKind { video, audio, subtitles }
+enum PickKind { video, audio, subtitles, image, project }
 
 enum ExportPhase { encoding, saving, done, failed, cancelled }
 
 class PickedFile {
-  PickedFile(this.uri, this.name);
+  PickedFile(this.uri, this.name, this.width, this.height);
   String uri;
   String name;
+
+  /// Only for pictures.
+  int? width;
+  int? height;
+}
+
+class OpenedProject {
+  OpenedProject(this.header, this.uris);
+  String header;
+
+  /// The app's own copies of the files, in the order they were saved.
+  List<String> uris;
 }
 
 class ProbeResult {
@@ -53,6 +65,10 @@ class PlanClip {
     this.noiseKept,
     required this.look,
     required this.lookIntensity,
+    required this.cropX,
+    required this.cropY,
+    required this.cropW,
+    required this.cropH,
   });
   String uri;
   int sourceDurationUs;
@@ -69,6 +85,12 @@ class PlanClip {
   double? noiseKept;
   String look;
   double lookIntensity;
+
+  /// The part of the picture that is shown, in fractions of it.
+  double cropX;
+  double cropY;
+  double cropW;
+  double cropH;
 }
 
 class PlanText {
@@ -96,6 +118,16 @@ class PlanText {
 
 /// An area to hide, or a shape drawn on the picture. Sizes are fractions of the
 /// canvas, and [x] and [y] are its centre.
+/// A line through [points], x and y in turn, in fractions of the mark's box.
+class PlanStroke {
+  PlanStroke(this.points, this.width, this.color);
+  Float64List points;
+
+  /// A fraction of the box's width.
+  double width;
+  int color;
+}
+
 class PlanMark {
   PlanMark({
     required this.kind,
@@ -106,6 +138,15 @@ class PlanMark {
     required this.color,
     required this.left,
     required this.down,
+    required this.text,
+    required this.uri,
+    required this.ink,
+    required this.strokes,
+    required this.fades,
+    required this.slideX,
+    required this.moveX,
+    required this.moveY,
+    required this.easeUs,
     required this.startUs,
     required this.endUs,
   });
@@ -119,8 +160,129 @@ class PlanMark {
   /// Where an arrow points. It points right and up otherwise.
   bool left;
   bool down;
+  String text;
+  String uri;
+
+  /// The color of text on top of [color].
+  int ink;
+  List<PlanStroke> strokes;
+
+  /// Whether it fades in and out over [easeUs].
+  bool fades;
+
+  /// How far to the side it is before it appears and after it disappears.
+  double slideX;
+
+  /// How far it has moved at the end. All in fractions of the canvas.
+  double moveX;
+  double moveY;
+  int easeUs;
   int startUs;
   int endUs;
+}
+
+/// Shows a part of the picture larger, with whatever was put on it. Text stays
+/// as it is. [x] and [y] are the middle of the part, in fractions of the canvas.
+class PlanZoom {
+  PlanZoom({
+    required this.startUs,
+    required this.endUs,
+    required this.easeInUs,
+    required this.easeOutUs,
+    required this.scale,
+    required this.x,
+    required this.y,
+  });
+  int startUs;
+  int endUs;
+  int easeInUs;
+  int easeOutUs;
+  double scale;
+  double x;
+  double y;
+}
+
+/// Replaces what is behind people: "blur", "color" or "image".
+class PlanBackground {
+  PlanBackground(this.mode, this.blur, this.color, this.uri);
+  String mode;
+
+  /// A fraction of the picture's short side.
+  double blur;
+  int color;
+  String uri;
+}
+
+/// A second video in a part of the picture, which it fills.
+class PlanPresenter {
+  PlanPresenter({
+    required this.uri,
+    required this.sourceDurationUs,
+    required this.startUs,
+    required this.inUs,
+    required this.outUs,
+    required this.x,
+    required this.y,
+    required this.w,
+    required this.h,
+    required this.radius,
+    this.outline,
+    required this.effect,
+    required this.hasAudio,
+    required this.volume,
+  });
+  String uri;
+  int sourceDurationUs;
+
+  /// The project's time, and the part of the recording that is shown from then.
+  int startUs;
+  int inUs;
+  int outUs;
+
+  /// The middle and size, as fractions of the canvas.
+  double x;
+  double y;
+  double w;
+  double h;
+
+  /// A fraction of the short side, up to .5 for a circle or a pill.
+  double radius;
+  int? outline;
+
+  /// "original", "blur" or "remove", for what is behind the person.
+  String effect;
+  bool hasAudio;
+  double volume;
+}
+
+/// Puts the finished picture on a backdrop of [width] by [height].
+class PlanBackdrop {
+  PlanBackdrop({
+    required this.width,
+    required this.height,
+    required this.insetW,
+    required this.insetH,
+    required this.radius,
+    required this.shadow,
+    required this.color,
+    required this.uri,
+  });
+  int width;
+  int height;
+
+  /// The share of the backdrop that the picture takes, in its middle.
+  double insetW;
+  double insetH;
+
+  /// A fraction of the picture's short side.
+  double radius;
+
+  /// A fraction of the backdrop's short side.
+  double shadow;
+  int color;
+
+  /// A picture that fills the backdrop, or empty.
+  String uri;
 }
 
 class PlanNarration {
@@ -167,6 +329,13 @@ class EditPlan {
     required this.texts,
     required this.narrations,
     required this.marks,
+    required this.zooms,
+    this.backdrop,
+    this.background,
+    this.presenter,
+    required this.levelSpeech,
+    required this.fadeInUs,
+    required this.fadeOutUs,
     required this.width,
     required this.height,
     required this.fill,
@@ -177,6 +346,17 @@ class EditPlan {
   List<PlanText> texts;
   List<PlanNarration> narrations;
   List<PlanMark> marks;
+  List<PlanZoom> zooms;
+  PlanBackdrop? backdrop;
+  PlanBackground? background;
+  PlanPresenter? presenter;
+
+  /// Makes quiet speech in the clips louder and loud speech quieter.
+  bool levelSpeech;
+
+  /// How long all sound takes to appear and disappear.
+  int fadeInUs;
+  int fadeOutUs;
   int width;
   int height;
   bool fill;
@@ -280,6 +460,18 @@ abstract class MediaHost {
   @async
   String readText(String uri, int maxBytes);
 
+  /// Saves [header] and copies of the files as one project file where the user
+  /// chooses, or at [target] in tests. False if the user chose nothing.
+  @async
+  bool saveProject(
+    String fileName,
+    String header,
+    List<String> uris,
+    String? target,
+  );
+  @async
+  OpenedProject openProject(String uri);
+
   /// JPEG file paths in the app cache, one per requested time.
   @async
   List<String> thumbnails(String uri, List<int> timesUs, int heightPx);
@@ -307,8 +499,8 @@ abstract class MediaHost {
   @async
   String saveSpeech(String uri, String fileName);
 
-  /// Deletes older narration that no project uses any more.
-  void keepNarrations(List<String> uris);
+  /// Deletes older narration and pictures that no project uses any more.
+  void keepExtras(List<String> uris);
 
   void startExport(ExportRequest request);
   void cancelExport(String jobId);

@@ -13,11 +13,13 @@ import 'package:freeedit/data/project_repository.dart';
 import 'package:freeedit/domain/project.dart';
 import 'package:freeedit/features/export/export_screen.dart';
 import 'package:freeedit/features/editor/editor_controller.dart';
+import 'package:freeedit/features/editor/panels/draw_panel.dart';
 import 'package:freeedit/features/editor/panels/marks_panel.dart';
 import 'package:freeedit/domain/timeline.dart';
 import 'package:freeedit/features/export/export_controller.dart';
 import 'package:freeedit/features/narration/voices.dart';
 import 'package:freeedit/features/projects/new_project.dart';
+import 'package:freeedit/features/projects/project_files.dart';
 import 'package:freeedit/features/tools/tool.dart';
 import 'package:freeedit/services/ads/ads.dart';
 import 'package:freeedit/services/licenses.dart';
@@ -62,6 +64,24 @@ class FakeHost extends MediaHost {
     return [''];
   }
 
+  ({String name, String header, List<String> uris})? projectFile;
+  @override
+  Future<bool> saveProject(
+    String name,
+    String header,
+    List<String> uris,
+    String? target,
+  ) async {
+    projectFile = (name: name, header: header, uris: uris);
+    return true;
+  }
+
+  @override
+  Future<OpenedProject> openProject(String uri) async => OpenedProject(
+    header: projectFile!.header,
+    uris: [for (final (i, _) in projectFile!.uris.indexed) 'file:///own$i'],
+  );
+
   String srt = '';
   @override
   Future<String> readText(String uri, int maxBytes) async => srt;
@@ -82,7 +102,8 @@ class FakeHost extends MediaHost {
   @override
   Future<void> pause() async {}
   @override
-  Future<void> seek(int us) async {}
+  Future<void> seek(int us) async => seeks.add(us);
+  final List<int> seeks = [];
   @override
   Future<void> releasePreview() async {}
   List<SpeechVoice> installed = [
@@ -114,7 +135,7 @@ class FakeHost extends MediaHost {
   @override
   Future<void> openVoiceSettings() async {}
   @override
-  Future<void> keepNarrations(List<String> uris) async => kept = uris;
+  Future<void> keepExtras(List<String> uris) async => kept = uris;
   @override
   Future<void> startExport(ExportRequest r) async => export = r;
   @override
@@ -625,6 +646,287 @@ void main() {
     await tester.tap(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
     expect((await saved()).marks, isEmpty);
+    await finish(tester);
+  });
+
+  testWidgets('a part of the picture is chosen and kept', (tester) async {
+    await openTool(tester, 'crop');
+    await tester.ensureVisible(find.text('Choose a part to keep'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Choose a part to keep'));
+    await tester.pumpAndSettle();
+    final picture = tester.getRect(find.byType(MarkOutline));
+    await tester.dragFrom(
+      picture.bottomRight - const Offset(4, 4),
+      Offset(-picture.width / 2, 0),
+    );
+    await tester.pumpAndSettle();
+    // The whole picture stays visible while choosing.
+    expect(host.plan!.clips.single.cropW, 1);
+    await tester.ensureVisible(find.text('See the result'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('See the result'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.clips.single.cropW, closeTo(.5, .1));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).clips.single.crop.w, closeTo(.5, .1));
+    await finish(tester);
+  });
+
+  testWidgets('sound is levelled and faded for the whole project', (
+    tester,
+  ) async {
+    await openTool(tester, 'sound');
+    await tester.tap(find.text('Even out speech'));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(Slider).first, const Offset(300, 0));
+    await tester.pumpAndSettle();
+    expect(host.plan!.levelSpeech, true);
+    expect(host.plan!.fadeInUs, greaterThan(1000000));
+    expect((await saved()).levelSpeech, false);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).levelSpeech, true);
+    await finish(tester);
+  });
+
+  testWidgets('a line is drawn, highlighted and removed', (tester) async {
+    await openTool(tester, 'draw');
+    final board = tester.getRect(find.byType(DrawingBoard));
+    await tester.dragFrom(board.center, const Offset(60, 20));
+    await tester.pumpAndSettle();
+    // The app shows the open drawing, not the engine.
+    expect(host.plan!.marks, isEmpty);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Highlighter'));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(board.center, const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    expect((await saved()).marks, isEmpty);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    final drawing = (await saved()).marks.single;
+    final [pen, marker] = drawing.strokes;
+    expect(pen.points.take(2), [closeTo(.5, .01), closeTo(.5, .01)]);
+    expect(pen.points.length, greaterThan(2));
+    expect(marker.width, closeTo(pen.width * 4, 1e-9));
+    expect(marker.color >> 24, 0x66);
+    expect(host.plan!.marks.single.strokes, hasLength(2));
+
+    await tester.tap(find.text('Drawing'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Remove last line'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove last line'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).marks.single.strokes, hasLength(1));
+    await finish(tester);
+  });
+
+  testWidgets('a logo and a callout are added', (tester) async {
+    await openTool(tester, 'annotate');
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    host.picked = [
+      PickedFile(uri: 'file:///logo.png', name: 'l', width: 200, height: 100),
+    ];
+    await tap(find.widgetWithText(ChoiceChip, 'Image'));
+    var mark = host.plan!.marks.single;
+    expect((mark.kind, mark.uri), ('image', 'file:///logo.png'));
+    // The picture keeps its shape on a 16:9 canvas.
+    expect(mark.w * 1920 / (mark.h * 1080), closeTo(2, 1e-9));
+    await tap(find.widgetWithText(ChoiceChip, 'Callout'));
+    await tester.enterText(find.byType(TextFormField).first, 'Look');
+    await tester.pumpAndSettle();
+    await tap(find.widgetWithText(ChoiceChip, 'Fade'));
+    mark = host.plan!.marks.single;
+    expect((mark.kind, mark.text, mark.fades), ('callout', 'Look', true));
+    await tap(find.text('Apply'));
+    expect((await saved()).marks.single.text, 'Look');
+    await finish(tester);
+  });
+
+  testWidgets('a backdrop is added, and hidden while placing shapes', (
+    tester,
+  ) async {
+    await openTool(tester, 'backdrop');
+    await tester.tap(find.text('Put the video on a backdrop'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'White'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.backdrop!.color, 0xFFFFFFFF);
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).backdrop!.color, 0xFFFFFFFF);
+    await tester.ensureVisible(find.text('Hide'));
+    await tester.tap(find.text('Hide'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.backdrop, null);
+    await tester.tap(find.byTooltip('Close Hide an area'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.backdrop, isNotNull);
+    await finish(tester);
+  });
+
+  testWidgets('a project is saved as a file and opened again', (tester) async {
+    await seed();
+    await start(tester);
+    await tester.tap(find.text('Projects').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.more_vert).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save as a file'));
+    await tester.pumpAndSettle();
+    final file = host.projectFile!;
+    expect(file.name, endsWith('.freeedit'));
+    // Where the media was is nobody else's business.
+    expect(file.header, isNot(contains(file.uris.first)));
+
+    await tester.tap(find.byTooltip('Open a project file'));
+    await tester.pumpAndSettle();
+    final rows = await db.select(db.projects).get();
+    expect(rows, hasLength(2));
+    expect(rows.last.doc, contains('file:///own0'));
+    expect(find.text('Trim'), findsOneWidget);
+    await finish(tester);
+  });
+
+  test('a project file can only use its own media', () {
+    final doc = const EditDoc().addMedia([
+      const MediaSource(
+        id: 's',
+        uri: 'content://mine',
+        name: 'a.mp4',
+        durationUs: 5000000,
+        width: 100,
+        height: 100,
+        hasVideo: true,
+        hasAudio: true,
+      ),
+    ], () => 'c');
+    final header = encodeProject('A', doc, ['content://mine']);
+    expect(
+      decodeProject(header, ['file:///b']).doc.sources.single.uri,
+      'file:///b',
+    );
+    for (final uri in ['file:///data/app/db', 'file:1', 'file:-1']) {
+      expect(
+        () => decodeProject(header.replaceAll('file:0', uri), ['file:///b']),
+        throwsFormatException,
+      );
+    }
+    expect(() => decodeProject('{}', const []), throwsFormatException);
+  });
+
+  testWidgets('a presenter is picked, placed and applied', (tester) async {
+    await openTool(tester, 'presenter');
+    await tester.tap(find.text('Choose a video'));
+    await tester.pumpAndSettle();
+    final first = host.plan!.presenter!;
+    expect(first.x + first.w / 2, closeTo(.97, .001));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Circle'));
+    await tester.pumpAndSettle();
+    final round = host.plan!.presenter!;
+    expect(round.w * host.plan!.width, closeTo(round.h * host.plan!.height, 1));
+    expect(round.radius, .5);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).presenter!.effect, PresenterEffect.remove);
+    await finish(tester);
+  });
+
+  testWidgets('turning the phone keeps what isn’t applied yet', (tester) async {
+    addTearDown(tester.view.reset);
+    await openTool(tester, 'presenter');
+    await tester.tap(find.text('Choose a video'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Circle'));
+    await tester.pumpAndSettle();
+    final upright = tester.view.physicalSize;
+    for (final size in [upright.flipped, upright]) {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+      expect(find.text('Choose a video'), findsNothing);
+    }
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).presenter!.shape, PresenterShape.circle);
+    await finish(tester);
+  });
+
+  testWidgets('playing at the end starts over', (tester) async {
+    await openTool(tester, 'backdrop');
+    await tester.tap(find.byTooltip('Close Backdrop'));
+    await tester.pumpAndSettle();
+    final total = (await saved()).durationUs;
+    for (final (at, seeks) in [
+      (total ~/ 2, <int>[]),
+      (total - 1, [0]),
+    ]) {
+      engine.onPreview(
+        PreviewState(
+          positionUs: at,
+          playing: false,
+          buffering: false,
+          ended: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+      host.seeks.clear();
+      await tester.tap(find.byIcon(Icons.play_arrow));
+      expect(host.seeks, seeks);
+    }
+    await finish(tester);
+  });
+
+  testWidgets('the background is blurred or gets a color', (tester) async {
+    await openTool(tester, 'background');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Blur'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.background!.mode, 'blur');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Color'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'White'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).background!.color, 0xFFFFFFFF);
+    await finish(tester);
+  });
+
+  testWidgets('a zoom is added, moved and applied', (tester) async {
+    await openTool(tester, 'zoom');
+    // The preview shows the whole picture while choosing the area.
+    expect(host.plan!.zooms, isEmpty);
+    final picture = tester.getRect(find.byType(MarkOutline));
+    await tester.dragFrom(picture.center, const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Result'));
+    await tester.pumpAndSettle();
+    final zoom = host.plan!.zooms.single;
+    expect((zoom.scale, zoom.startUs, zoom.endUs), (1.5, 0, 3000000));
+    expect(zoom.x, closeTo(1 / 3, .001));
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).zooms, hasLength(1));
+    await tester.tap(find.text('Zoom 1.5×'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete zoom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete zoom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    expect((await saved()).zooms, isEmpty);
     await finish(tester);
   });
 

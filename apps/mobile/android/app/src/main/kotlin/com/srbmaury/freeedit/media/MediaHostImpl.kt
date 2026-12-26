@@ -3,7 +3,9 @@ package com.srbmaury.freeedit.media
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import com.srbmaury.freeedit.MediaPickers
 import io.flutter.embedding.engine.FlutterEngine
@@ -73,9 +75,27 @@ class MediaHostImpl(
         return background {
             uris.map {
                 val name = MediaFiles.name(activity, it)
-                PickedFile((if (kind == PickKind.SUBTITLES) it else keep(it)).toString(), name)
+                when (kind) {
+                    PickKind.SUBTITLES, PickKind.PROJECT -> PickedFile(it.toString(), name)
+                    PickKind.IMAGE -> picture(it, name)
+                    else -> PickedFile(keep(it).toString(), name)
+                }
             }
         }
+    }
+
+    /** Saves an upright copy that is no larger than a video can use. */
+    private fun picture(uri: Uri, name: String): PickedFile {
+        val bitmap = Pictures.decode(activity, uri)
+        if (!copies.mkdirs() && !copies.isDirectory) throw IOException("Media storage unavailable.")
+        val file = File(copies, "$PICTURE${UUID.randomUUID()}.png")
+        try {
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        }
+        return PickedFile(Uri.fromFile(file).toString(), name, bitmap.width.toLong(), bitmap.height.toLong())
     }
 
     /** Keeps access after a restart, copying the file only when the provider won't allow that. */
@@ -136,6 +156,35 @@ class MediaHostImpl(
                 String(buffer, 0, n, Charsets.UTF_8)
             }
         }
+
+    override suspend fun saveProject(fileName: String, header: String, uris: List<String>, target: String?): Boolean {
+        val place = target?.let(Uri::parse) ?: try {
+            suspendCancellableCoroutine<List<Uri>> { result -> pickers.create(fileName) { result.resume(it) } }
+        } catch (e: RuntimeException) {
+            throw FlutterError("picker", "No app on this phone can save files.")
+        }.firstOrNull() ?: return false
+        background {
+            try {
+                activity.contentResolver.openOutputStream(place, "wt")!!.use {
+                    ProjectFiles.write(activity, it, header, uris)
+                }
+            } catch (e: Exception) {
+                // Half a file would only look like a project.
+                try {
+                    if (target == null) DocumentsContract.deleteDocument(activity.contentResolver, place)
+                } catch (_: Exception) {
+                }
+                throw if (e is IOException && e !is FileNotFoundException) {
+                    IOException("The project could not be saved. Check that there is enough free storage.")
+                } else e
+            }
+        }
+        return true
+    }
+
+    override suspend fun openProject(uri: String): OpenedProject = background {
+        activity.contentResolver.openInputStream(Uri.parse(uri))!!.use { ProjectFiles.read(it, copies) }
+    }
 
     override suspend fun thumbnails(uri: String, timesUs: List<Long>, heightPx: Long): List<String> =
         background { MediaFiles.thumbnails(activity, Uri.parse(uri), timesUs, heightPx.toInt()) }
@@ -207,12 +256,13 @@ class MediaHostImpl(
 
     override fun openVoiceSettings() = launch(Intent("com.android.settings.TTS_SETTINGS"))
 
-    override fun keepNarrations(uris: List<String>) {
+    override fun keepExtras(uris: List<String>) {
         val keep = uris.mapNotNull { Uri.parse(it).path }.toSet()
         val old = System.currentTimeMillis() - 60 * 60 * 1000
         io.execute {
-            copies.listFiles { f -> f.name.startsWith(NARRATION) && f.lastModified() < old && f.path !in keep }
-                ?.forEach { it.delete() }
+            copies.listFiles { f ->
+                (f.name.startsWith(NARRATION) || f.name.startsWith(PICTURE)) && f.lastModified() < old && f.path !in keep
+            }?.forEach { it.delete() }
         }
     }
 
@@ -295,5 +345,6 @@ class MediaHostImpl(
 
     private companion object {
         const val NARRATION = "narration-"
+        const val PICTURE = "picture-"
     }
 }
