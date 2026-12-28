@@ -9,6 +9,7 @@ import '../../../domain/timeline.dart';
 import '../../../services/media/media_engine.dart';
 import '../editor_controller.dart';
 import 'clip_panels.dart';
+import 'controls.dart';
 import 'marks_panel.dart';
 import 'panel.dart';
 
@@ -385,6 +386,30 @@ class _ZoomPanelState extends ConsumerState<ZoomPanel> with Outlined {
     _show();
   }
 
+  /// The time for a copy right after the open zoom, or null without room.
+  ({int start, int end})? get _after {
+    final z = _zoom;
+    final free = z == null ? null : _free(z.endUs);
+    if (z == null || free == null) return null;
+    final end = (z.endUs * 2 - z.startUs).clamp(0, free.end);
+    return end - z.endUs < 500000 ? null : (start: z.endUs, end: end);
+  }
+
+  void _duplicate() {
+    final place = _after!;
+    final copy = _zoom!.copyWith(
+      id: ProjectId.next(),
+      startUs: place.start,
+      endUs: place.end,
+    );
+    setState(() {
+      _zooms = [..._zooms, copy]
+        ..sort((a, b) => a.startUs.compareTo(b.startUs));
+      _changed = _touched = true;
+    });
+    _select(copy.id);
+  }
+
   void _delete() {
     setState(() {
       _zooms = [
@@ -457,6 +482,15 @@ class _ZoomPanelState extends ConsumerState<ZoomPanel> with Outlined {
             format: (v) => '${v.toStringAsFixed(1)}×',
             onChanged: (v) => _set(z.copyWith(scale: v)),
           ),
+          LabeledSlider(
+            label: 'Time to move closer and back',
+            value: z.easeUs.toDouble(),
+            min: 0,
+            max: kMaxEaseUs.toDouble(),
+            divisions: 30,
+            format: easeText,
+            onChanged: (v) => _set(z.copyWith(easeUs: v.round())),
+          ),
           if (_zooms.length == 1)
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -493,6 +527,8 @@ class _ZoomPanelState extends ConsumerState<ZoomPanel> with Outlined {
             ),
           ],
         ],
+        if (z != null)
+          CopyButtons(onDuplicate: _after == null ? null : _duplicate),
         OutlinedButton.icon(
           onPressed: _add,
           icon: const Icon(Icons.add),
@@ -580,8 +616,7 @@ class BackdropPanel extends ConsumerWidget {
             onChanged: (v) => set(backdrop.copyWith(ratio: v)),
           ),
           if (backdrop.uri.isEmpty)
-            ChoiceRow(
-              label: 'Color',
+            ColorRow(
               options: backdropColors,
               value: backdrop.color,
               onChanged: (v) => set(backdrop.copyWith(color: v)),

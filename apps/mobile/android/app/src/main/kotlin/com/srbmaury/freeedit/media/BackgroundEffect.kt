@@ -45,13 +45,23 @@ private class BackgroundProgram(
     private var blurred: Blurred? = null
     private var behind = 0
 
+    /** Finds the camera's part of the picture, which counts from the bottom here. */
+    private val area = STRAIGHT.copyOf().also {
+        it[0] = plan.areaW.toFloat()
+        it[5] = plan.areaH.toFloat()
+        it[12] = plan.areaX.toFloat()
+        it[13] = (1 - plan.areaY - plan.areaH).toFloat()
+    }
+
     override fun configure(inputWidth: Int, inputHeight: Int): Size {
         clear()
+        val areaWidth = max(1, (inputWidth * plan.areaW).toInt())
+        val areaHeight = max(1, (inputHeight * plan.areaH).toInt())
         try {
             if (plan.mode == "blur") {
-                blurred = Blurred(false, inputWidth, inputHeight, plan.blur.toFloat())
+                blurred = Blurred(false, areaWidth, areaHeight, plan.blur.toFloat())
             } else {
-                val bitmap = Bitmap.createBitmap(inputWidth, inputHeight, Bitmap.Config.ARGB_8888)
+                val bitmap = Bitmap.createBitmap(areaWidth, areaHeight, Bitmap.Config.ARGB_8888)
                 Canvas(bitmap).apply {
                     drawColor(plan.color.toInt())
                     if (plan.mode == "image") cover(Pictures.get(context, plan.uri))
@@ -67,14 +77,15 @@ private class BackgroundProgram(
 
     override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
         try {
-            person.update(inputTexId, STRAIGHT, presentationTimeUs)
-            blurred?.update(inputTexId, STRAIGHT)
+            person.update(inputTexId, area, presentationTimeUs)
+            blurred?.update(inputTexId, area)
             program.use()
             program.setSamplerTexIdUniform("uPicture", inputTexId, 0)
             program.setSamplerTexIdUniform("uBehind", blurred?.texture ?: behind, 1)
             program.setSamplerTexIdUniform("uMask", person.texture, 2)
             // Pictures are stored from the top.
             program.setFloatUniform("uTurned", if (blurred == null) 1f else 0f)
+            program.setFloatsUniform("uArea", floatArrayOf(area[12], area[13], area[0], area[5]))
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GlUtil.checkGlError()
@@ -108,11 +119,17 @@ private class BackgroundProgram(
             uniform sampler2D uBehind;
             uniform sampler2D uMask;
             uniform float uTurned;
+            uniform vec4 uArea;
             varying highp vec2 vTex;
             void main() {
-              vec2 down = vec2(vTex.x, 1.0 - vTex.y);
-              vec3 behind = texture2D(uBehind, mix(vTex, down, uTurned)).rgb;
               vec3 picture = texture2D(uPicture, vTex).rgb;
+              vec2 at = (vTex - uArea.xy) / uArea.zw;
+              if (any(lessThan(at, vec2(0.0))) || any(greaterThan(at, vec2(1.0)))) {
+                gl_FragColor = vec4(picture, 1.0);
+                return;
+              }
+              vec2 down = vec2(at.x, 1.0 - at.y);
+              vec3 behind = texture2D(uBehind, mix(vTex, down, uTurned)).rgb;
               gl_FragColor = vec4(mix(behind, picture, texture2D(uMask, down).r), 1.0);
             }
         """

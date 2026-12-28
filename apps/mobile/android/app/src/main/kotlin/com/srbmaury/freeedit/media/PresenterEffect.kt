@@ -38,6 +38,7 @@ private class PresenterProgram(
     private val empty = GlUtil.createTexture(1, 1, false)
     private val noVideo = GlUtil.createExternalTexture()
     private var size = Size(1, 1)
+    private var warm = false
     private var video: VideoFrames? = null
     private var person: PersonMask? = null
     private var blurred: Blurred? = null
@@ -55,8 +56,10 @@ private class PresenterProgram(
             val shown = us >= 0 && us < plan.outUs - plan.inUs
             val video = if (shown) video ?: VideoFrames(context, plan.uri).also { video = it } else video
             if (shown) video!!.show(plan.inUs + us)
-            val w = (plan.w * size.width).toFloat()
-            val h = (plan.h * size.height).toFloat()
+            val along = (us.toDouble() / max(1, plan.outUs - plan.inUs)).coerceIn(0.0, 1.0)
+            val zoom = plan.zoomFrom + (plan.zoomTo - plan.zoomFrom) * along
+            val w = (plan.w * zoom * size.width).toFloat()
+            val h = (plan.h * zoom * size.height).toFloat()
             var coverW = 1f
             var coverH = 1f
             if (video != null) {
@@ -79,7 +82,7 @@ private class PresenterProgram(
             program.setSamplerTexIdUniform("uBlurred", blurred?.texture ?: empty, 3)
             program.setFloatsUniform("uMatrix", video?.matrix ?: STRAIGHT)
             program.setFloatsUniform("uSize", floatArrayOf(size.width.toFloat(), size.height.toFloat()))
-            program.setFloatsUniform("uPlace", floatArrayOf(plan.x.toFloat(), 1 - plan.y.toFloat()))
+            program.setFloatsUniform("uPlace", floatArrayOf((plan.x + plan.moveX * along).toFloat(), (1 - plan.y - plan.moveY * along).toFloat()))
             program.setFloatsUniform("uBox", floatArrayOf(w, h))
             program.setFloatsUniform("uCover", floatArrayOf(coverW, coverH))
             program.setFloatUniform("uRadius", (plan.radius * min(w, h)).toFloat())
@@ -92,6 +95,14 @@ private class PresenterProgram(
                 "uOutline",
                 floatArrayOf((color shr 16 and 255) / 255f, (color shr 8 and 255) / 255f, (color and 255) / 255f),
             )
+            if (!warm) {
+                // The first video a program reads can come out black, so let that be an empty one.
+                warm = true
+                program.setSamplerTexIdUniform("uVideo", noVideo, 1)
+                program.bindAttributesAndUniforms()
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+                program.setSamplerTexIdUniform("uVideo", video?.texture ?: noVideo, 1)
+            }
             program.bindAttributesAndUniforms()
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
             GlUtil.checkGlError()

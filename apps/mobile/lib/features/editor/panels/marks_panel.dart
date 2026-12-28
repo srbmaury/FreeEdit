@@ -7,13 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../design/theme.dart';
 import '../../../design/widgets.dart';
+import '../../../domain/drawing.dart';
 import '../../../domain/icons.dart';
 import '../../../domain/project.dart';
+import '../../../domain/timeline.dart';
 import '../../../services/media/media_engine.dart';
 import '../editor_controller.dart';
 import 'clip_panels.dart';
+import 'controls.dart';
 import 'panel.dart';
-import 'text_panels.dart';
 
 /// Links the open tool with the outline on the preview.
 class MarkEdit {
@@ -29,6 +31,14 @@ class MarkEdit {
     _disposed = true;
     active.dispose();
     drawing.dispose();
+    range.dispose();
+  }
+
+  /// The part of the timeline that the open tool changes.
+  final range = ValueNotifier<Range?>(null);
+
+  void showRange(Range? value) {
+    if (!_disposed) range.value = value;
   }
 
   /// Set by the open tool. Sizes are fractions of the canvas.
@@ -37,11 +47,17 @@ class MarkEdit {
   /// The drawing being edited, which the preview shows instead of the engine.
   final drawing = ValueNotifier<Mark?>(null);
 
+  /// Whether the app draws [drawing] itself, so that it follows the finger.
+  bool paints = true;
+
   /// Set by the drawing tool. Places are fractions of the canvas.
   void Function(Offset at, {required bool start})? onDraw;
+  VoidCallback? onDrawn;
 
-  void showDrawing(Mark? mark) {
-    if (!_disposed) drawing.value = mark;
+  void showDrawing(Mark? mark, {bool paint = true}) {
+    if (_disposed) return;
+    paints = paint;
+    drawing.value = mark;
   }
 }
 
@@ -96,6 +112,9 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
   /// Unlike [_changed], false for the mark that a new tool starts with.
   bool _touched = false;
 
+  /// What was typed last, which the text field shows already.
+  String? _typed;
+
   bool _mine(Mark m) =>
       m.kind.hides == widget.hides && m.kind != MarkKind.drawing;
 
@@ -119,6 +138,9 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
       _editor.lookAt(_flat(_doc));
       if (_marks.isEmpty) {
         _add();
+      } else if (widget.item != null) {
+        // Shows what was tapped, also when the playhead is somewhere else.
+        _select(_id!);
       } else {
         _edit.show(_mark);
       }
@@ -211,34 +233,67 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
     _show();
   }
 
-  Future<void> _setKind(MarkKind kind) async {
+  void _duplicate() {
     final m = _mark!;
+    double beside(double v) => v > .9 ? v - .06 : v + .06;
+    final copy = m.copyWith(
+      id: ProjectId.next(),
+      x: beside(m.x),
+      y: beside(m.y),
+    );
+    setState(() {
+      _marks = [..._marks, copy];
+      _id = copy.id;
+      _changed = _touched = true;
+    });
+    _show();
+  }
+
+  /// Turns the shape into one of the ready-made ones, where it is.
+  void _ready(_Ready ready) {
+    final m = _mark!;
+    final steps = _marks
+        .where((o) => o.id != m.id && o.text.startsWith('Step '))
+        .length;
+    _set(
+      _as(m, ready.kind).copyWith(
+        color: ready.color,
+        icon: ready.icon,
+        text: ready == _Ready.step ? 'Step ${steps + 1}' : ready.text,
+      ),
+    );
+  }
+
+  Future<void> _setKind(MarkKind kind) async {
+    if (kind == MarkKind.image) return _pickImage();
+    _set(_as(_mark!, kind));
+  }
+
+  Mark _as(Mark m, MarkKind kind) {
     final canvas = _doc.canvas;
     final short = math.min(canvas.width, canvas.height);
     // Round things start round.
     Mark sized(double w, double h) =>
         m.kind == kind ? m : m.copyWith(kind: kind, w: w, h: h);
-    if (kind == MarkKind.image) return _pickImage();
-    _set(
-      switch (kind) {
-        MarkKind.icon || MarkKind.click => sized(
-          .2 * short / canvas.width,
-          .2 * short / canvas.height,
-        ),
-        MarkKind.callout => sized(
-          math.min(.9, .6 * short / canvas.width),
-          .2 * short / canvas.height,
-        ).copyWith(text: m.text.isEmpty ? 'Tap here' : null),
-        MarkKind.highlight => m.copyWith(
-          kind: kind,
-          color: m.kind == kind ? null : 0xFFFACC15,
-        ),
-        _ => m.copyWith(kind: kind),
-      }.copyWith(
-        motion: kind == MarkKind.spotlight && m.motion != MarkMotion.none
-            ? MarkMotion.fade
-            : null,
+    return switch (kind) {
+      MarkKind.icon || MarkKind.click => sized(
+        .2 * short / canvas.width,
+        .2 * short / canvas.height,
       ),
+      MarkKind.callout => sized(
+        math.min(.9, .6 * short / canvas.width),
+        .2 * short / canvas.height,
+      ).copyWith(text: m.text.isEmpty ? 'Tap here' : null),
+      MarkKind.highlight => m.copyWith(
+        kind: kind,
+        color: m.kind == kind ? null : 0xFFFACC15,
+      ),
+      _ => m.copyWith(kind: kind),
+    }.copyWith(
+      motion: kind == MarkKind.spotlight && m.motion != MarkMotion.none
+          ? MarkMotion.fade
+          : null,
+      rotation: kind == MarkKind.spotlight ? 0 : null,
     );
   }
 
@@ -277,11 +332,14 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
       _set(m.copyWith(x: (m.x + dx).clamp(0, 1), y: (m.y + dy).clamp(0, 1)));
       return;
     }
+    final canvas = _doc.canvas;
+    final aspect = canvas.width / canvas.height;
+    final (across, along) = turn(dx, dy, -m.rotation, aspect);
+    final w = (m.w + across).clamp(.02, 1.5);
+    final h = (m.h + along).clamp(.02, 1.5);
     // The opposite corner stays where it is.
-    final w = (m.w + dx).clamp(.02, 1.5), h = (m.h + dy).clamp(.02, 1.5);
-    _set(
-      m.copyWith(x: m.x + (w - m.w) / 2, y: m.y + (h - m.h) / 2, w: w, h: h),
-    );
+    final (x, y) = turn((w - m.w) / 2, (h - m.h) / 2, m.rotation, aspect);
+    _set(m.copyWith(x: m.x + x, y: m.y + y, w: w, h: h));
   }
 
   @override
@@ -321,6 +379,23 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
             value: mark.kind,
             onChanged: _setKind,
           ),
+          if (!widget.hides)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Ready-made', style: context.text.bodySmall),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final r in _Ready.values)
+                      ActionChip(
+                        label: Text(r.label),
+                        onPressed: () => _ready(r),
+                      ),
+                  ],
+                ),
+              ],
+            ),
           if (widget.hides)
             Text(
               mark.kind == MarkKind.black
@@ -350,12 +425,16 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
             ),
           if (mark.kind == MarkKind.callout)
             TextFormField(
-              key: ValueKey('text ${mark.id}'),
+              // Also new when a ready-made text replaces what was typed.
+              key: ValueKey('text ${mark.id} ${_typed == mark.text}'),
               initialValue: mark.text,
               maxLength: 120,
               textCapitalization: TextCapitalization.sentences,
               decoration: const InputDecoration(labelText: 'Text'),
-              onChanged: (v) => _set(_mark!.copyWith(text: v)),
+              onChanged: (v) {
+                _typed = v;
+                _set(_mark!.copyWith(text: v));
+              },
             ),
           if (mark.kind == MarkKind.image)
             OutlinedButton.icon(
@@ -366,12 +445,11 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
           if (!widget.hides &&
               mark.kind != MarkKind.spotlight &&
               mark.kind != MarkKind.image)
-            ChoiceRow(
-              label: 'Color',
-              options: kMarkColors,
+            ColorRow(
               value: mark.color,
               onChanged: (v) => _set(mark.copyWith(color: v)),
             ),
+          if (mark.canFill) FillControls(mark: mark, onChanged: _set),
           LabeledSlider(
             label: 'Width',
             value: mark.w,
@@ -388,12 +466,33 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
             format: (v) => '${(v * 100).round()}%',
             onChanged: (v) => _set(mark.copyWith(h: v)),
           ),
-          if (!widget.hides) MarkMotionControls(mark: mark, onChanged: _set),
+          if (!widget.hides) ...[
+            MarkLookControls(mark: mark, onChanged: _set),
+            MarkMotionControls(mark: mark, onChanged: _set),
+          ],
           MarkTimes(
             mark: mark,
             totalUs: total,
             now: () => _editor.preview.value.positionUs,
             onChanged: _set,
+          ),
+          CopyButtons(
+            onDuplicate: widget.hides && _marks.length >= kMaxHidden
+                ? null
+                : _duplicate,
+            onCopy: () {
+              ref.read(copiedStyleProvider.notifier).mark(mark);
+              showMessage(
+                context,
+                'Style copied. Paste it on another ${noun.toLowerCase()}.',
+              );
+            },
+            onPaste: switch (ref.watch(copiedStyleProvider).mark) {
+              final style? when style.kind.hides == widget.hides => () => _set(
+                mark.styled(style),
+              ),
+              _ => null,
+            },
           ),
         ],
         if (widget.hides && _marks.length >= kMaxHidden)
@@ -419,6 +518,61 @@ class _MarksPanelState extends ConsumerState<MarksPanel> {
             onPressed: _delete,
             icon: const Icon(Icons.delete_outline),
             label: Text('Delete ${noun.toLowerCase()}'),
+          ),
+      ],
+    );
+  }
+}
+
+enum _Ready {
+  success('Success', MarkKind.icon, 0xFF22C55E, icon: 'check'),
+  warning('Warning', MarkKind.icon, 0xFFF59E0B, icon: 'warning'),
+  tip('Tip', MarkKind.callout, 0xFF2563EB, text: 'Tip: click here'),
+  step('Step', MarkKind.callout, 0xFF7C3AED),
+  highlight('Yellow box', MarkKind.box, 0xFFFACC15);
+
+  const _Ready(this.label, this.kind, this.color, {this.icon, this.text});
+  final String label;
+  final MarkKind kind;
+  final int color;
+  final String? icon, text;
+}
+
+/// How see-through a shape is and how it is turned.
+class MarkLookControls extends StatelessWidget {
+  const MarkLookControls({
+    super.key,
+    required this.mark,
+    required this.onChanged,
+  });
+  final Mark mark;
+  final ValueChanged<Mark> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final spotlight = mark.kind == MarkKind.spotlight;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        LabeledSlider(
+          label: spotlight ? 'Darkness around it' : 'Opacity',
+          value: mark.opacity,
+          min: .1,
+          max: 1,
+          divisions: 18,
+          format: (v) => '${(v * 100).round()}%',
+          onChanged: (v) => onChanged(mark.copyWith(opacity: v)),
+        ),
+        if (!spotlight)
+          LabeledSlider(
+            label: 'Rotation',
+            value: mark.rotation,
+            min: -180,
+            max: 180,
+            divisions: 72,
+            format: (v) => '${v.round()}°',
+            onChanged: (v) => onChanged(mark.copyWith(rotation: v)),
           ),
       ],
     );
@@ -497,7 +651,6 @@ class MarkMotionControls extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    String share(double v) => '${(v * 100).round()}%';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
@@ -522,24 +675,33 @@ class MarkMotionControls extends StatelessWidget {
             ),
           ),
         ),
-        if (mark.motion == MarkMotion.move) ...[
+        if (mark.motion == MarkMotion.fade || mark.motion == MarkMotion.slide)
           LabeledSlider(
-            label: 'Move right (left if negative)',
-            value: mark.moveX.clamp(-1, 1),
-            min: -1,
-            max: 1,
-            format: share,
-            onChanged: (v) => onChanged(mark.copyWith(moveX: v)),
+            label: 'How long it takes',
+            value: mark.easeUs.toDouble(),
+            min: 0,
+            max: kMaxEaseUs.toDouble(),
+            divisions: 30,
+            format: easeText,
+            onChanged: (v) => onChanged(mark.copyWith(easeUs: v.round())),
           ),
-          LabeledSlider(
-            label: 'Move down (up if negative)',
-            value: mark.moveY.clamp(-1, 1),
-            min: -1,
-            max: 1,
-            format: share,
-            onChanged: (v) => onChanged(mark.copyWith(moveY: v)),
+        if (mark.motion == MarkMotion.move)
+          MotionControls(
+            motion: Motion(
+              dx: mark.moveX,
+              dy: mark.moveY,
+              from: mark.zoomFrom,
+              to: mark.zoomTo,
+            ),
+            onChanged: (m) => onChanged(
+              mark.copyWith(
+                moveX: m.dx,
+                moveY: m.dy,
+                zoomFrom: m.from,
+                zoomTo: m.to,
+              ),
+            ),
           ),
-        ],
       ],
     );
   }
@@ -569,16 +731,24 @@ class _MarkOutlineState extends State<MarkOutline> {
                 width: mark.w * box.maxWidth,
                 height: mark.h * box.maxHeight,
               );
+              final angle = mark.rotation * math.pi / 180;
+              Offset turned(Offset p, double angle) =>
+                  rect.center +
+                  Offset.fromDirection(
+                    (p - rect.center).direction + angle,
+                    (p - rect.center).distance,
+                  );
               // Kept on the picture so it can always be reached.
+              final far = turned(rect.bottomRight, angle);
               final corner = Offset(
-                rect.right.clamp(0, box.maxWidth),
-                rect.bottom.clamp(0, box.maxHeight),
+                far.dx.clamp(0, box.maxWidth),
+                far.dy.clamp(0, box.maxHeight),
               );
               return GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onPanDown: (d) {
                   // Inside a small outline, the corner leaves room to move it.
-                  final reach = rect.contains(d.localPosition)
+                  final reach = rect.contains(turned(d.localPosition, -angle))
                       ? (rect.shortestSide / 3).clamp(10, 28)
                       : 28;
                   _resize = (d.localPosition - corner).distance < reach;
@@ -590,7 +760,12 @@ class _MarkOutlineState extends State<MarkOutline> {
                 ),
                 child: CustomPaint(
                   size: Size.infinite,
-                  painter: _OutlinePainter(rect, corner, context.fe.selected),
+                  painter: _OutlinePainter(
+                    rect,
+                    angle,
+                    corner,
+                    context.fe.selected,
+                  ),
                 ),
               );
             },
@@ -599,8 +774,9 @@ class _MarkOutlineState extends State<MarkOutline> {
 }
 
 class _OutlinePainter extends CustomPainter {
-  const _OutlinePainter(this.rect, this.corner, this.color);
+  const _OutlinePainter(this.rect, this.angle, this.corner, this.color);
   final Rect rect;
+  final double angle;
   final Offset corner;
   final Color color;
 
@@ -608,6 +784,10 @@ class _OutlinePainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas
       ..clipRect(Offset.zero & size)
+      ..save()
+      ..translate(rect.center.dx, rect.center.dy)
+      ..rotate(angle)
+      ..translate(-rect.center.dx, -rect.center.dy)
       ..drawRect(
         rect,
         Paint()
@@ -622,11 +802,15 @@ class _OutlinePainter extends CustomPainter {
           ..strokeWidth = 1.5
           ..color = color,
       )
+      ..restore()
       ..drawCircle(corner, 9, Paint()..color = Colors.black54)
       ..drawCircle(corner, 7, Paint()..color = color);
   }
 
   @override
   bool shouldRepaint(_OutlinePainter old) =>
-      old.rect != rect || old.corner != corner || old.color != color;
+      old.rect != rect ||
+      old.angle != angle ||
+      old.corner != corner ||
+      old.color != color;
 }

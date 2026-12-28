@@ -31,3 +31,7 @@ Future<bool> openLink(String url) async {
     return false;
   }
 }
+
+const kSourceUrl = 'https://github.com/srbmaury/FreeEdit';
+const kIssuesUrl = '$kSourceUrl/issues';
+const kTermsUrl = 'https://freeedit.srbmaury.com/terms.html';

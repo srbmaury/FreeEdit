@@ -33,7 +33,11 @@ class ExportEngine(
     private val io: ExecutorService,
     private val emit: (ExportEvent) -> Unit,
 ) {
-    private class Job(val request: ExportRequest, val file: File) {
+    private class Job(val request: ExportRequest, dir: File) {
+        /** What Media3 makes. For a WAV file, only [recorder] is kept. */
+        val made = File(dir, "${request.jobId}.mp4")
+        val recorder = if (request.wav) WavRecorder(File(dir, "${request.jobId}.wav")) else null
+        val file = if (request.wav) File(dir, "${request.jobId}.wav") else made
         var transformer: Transformer? = null
         // 0 = cancellable, 1 = cancelled, 2 = publication committed.
         private val publication = AtomicInteger(0)
@@ -55,14 +59,15 @@ class ExportEngine(
             return
         }
         val dir = File(context.cacheDir, "exports")
-        val current = Job(request, File(dir, "${request.jobId}.mp4"))
+        val current = Job(request, dir)
         job = current
         io.execute {
             val error = try {
                 dir.deleteRecursively() // Leftovers of an export that was killed.
                 if (!dir.mkdirs() && !dir.isDirectory) throw IOException("mkdir")
                 // The file briefly exists twice while it is copied to the gallery.
-                val bytes = (request.videoBitrate + 192_000) / 8 * request.expectedDurationUs / 1_000_000
+                val sound = if (request.wav) 1_728_000 else 192_000
+                val bytes = (request.videoBitrate + sound) / 8 * request.expectedDurationUs / 1_000_000
                 if (dir.usableSpace < bytes * 2 + 50_000_000) {
                     failure(request.jobId, "storage", "There isn’t enough free storage for this export.")
                 } else null
@@ -116,8 +121,10 @@ class ExportEngine(
                 .build()
             current.transformer = transformer
             transformer.start(
-                PlanBuilder.build(context, request.plan, request.audioOnly, request.maxFps.toInt()),
-                current.file.path,
+                PlanBuilder.build(
+                    context, request.plan, request.audioOnly, request.maxFps.toInt(), listener = current.recorder,
+                ),
+                current.made.path,
             )
             poll(current)
         } catch (e: RuntimeException) {
@@ -147,6 +154,7 @@ class ExportEngine(
         emit(ExportEvent(jobId = request.jobId, phase = ExportPhase.SAVING))
         io.execute {
             val event = try {
+                current.recorder?.finish()
                 val info = MediaFiles.probe(context, Uri.fromFile(current.file))
                 // Never report success for a file that isn't the edit that was asked for.
                 val tolerance = max(500_000L, request.expectedDurationUs / 50)
@@ -184,7 +192,7 @@ class ExportEngine(
             context,
             current.file,
             current.request.fileName,
-            if (audio) "audio/mp4" else "video/mp4",
+            if (current.recorder != null) "audio/x-wav" else if (audio) "audio/mp4" else "video/mp4",
             audio,
             commitPublication = current::commitPublication,
             cancelled = { current.cancelled },
@@ -253,7 +261,11 @@ class ExportEngine(
     }
 
     private fun finish(current: Job) {
-        io.execute { current.file.delete() }
+        io.execute {
+            current.recorder?.close()
+            current.file.delete()
+            current.made.delete()
+        }
         if (job === current) job = null
     }
 

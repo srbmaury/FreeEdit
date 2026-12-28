@@ -49,7 +49,14 @@ class EditorState {
 
   EditDoc get shown => draft ?? doc;
   EditDoc get onScreen => view ?? shown;
-  Clip get clip => shown.clips[selected];
+  Clip get clip => shown.clips[selected.clamp(0, shown.clips.length - 1)];
+
+  /// Whether a clip that is shown is the selected one, or a piece of it while a
+  /// tool cuts it.
+  bool selects(Clip shown) {
+    final id = doc.clips.elementAtOrNull(selected)?.id;
+    return shown.id == id || draft != null && shown.id.startsWith('$id/');
+  }
 
   EditorState copyWith({
     bool? loading,
@@ -258,7 +265,15 @@ class EditorController extends Notifier<EditorState> {
     _sync();
   }
 
-  void select(int index) => state = state.copyWith(selected: index);
+  /// Selects a clip that is shown.
+  void select(int index) {
+    final id = state.shown.clips[index].id;
+    // An open tool can show the clips cut into pieces.
+    final own = state.doc.clips.indexWhere(
+      (c) => c.id == id || id.startsWith('${c.id}/'),
+    );
+    state = state.copyWith(selected: own < 0 ? index : own);
+  }
 
   void split() {
     final at = preview.value.positionUs;

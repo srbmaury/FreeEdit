@@ -75,7 +75,8 @@ enum PlanBuilder {
         if let track = source.tracks(withMediaType: .audio).first {
           try sounds[on].add(track, inUs: range.0, outUs: range.1, startUs: start, lengthUs: length)
           sounds[on].volume(
-            clip.volume, startUs: start, endUs: start + length, fadeIn: clip.fadeUs, fadeOut: fadeOut, ends)
+            clip.volume, startUs: start, endUs: start + length, fadeIn: clip.fadeUs, fadeOut: fadeOut, ends,
+            envelope: doubles(clip.envelope))
         }
       }
       start += length
@@ -214,17 +215,27 @@ enum PlanBuilder {
     }
 
     func volume(
-      _ value: Double, startUs: Int64, endUs: Int64, fadeIn: Int64, fadeOut: Int64, _ ends: SoundEnds
+      _ value: Double, startUs: Int64, endUs: Int64, fadeIn: Int64, fadeOut: Int64, _ ends: SoundEnds,
+      envelope: [Double] = []
     ) {
+      /// Times from the start, and the volume then.
+      let points = stride(from: 0, to: envelope.count - 1, by: 2).map {
+        (us: startUs + Int64(envelope[$0].rounded()), volume: envelope[$0 + 1])
+      }
+      func level(_ us: Int64) -> Double {
+        guard let next = points.firstIndex(where: { $0.us > us }) else { return points.last?.volume ?? 1 }
+        guard next > 0 else { return points[0].volume }
+        let a = points[next - 1], b = points[next]
+        return a.volume + (b.volume - a.volume) * Double(us - a.us) / Double(b.us - a.us)
+      }
       func volume(_ us: Int64) -> Float {
         let appeared = fadeIn > 0 ? Double(us - startUs) / Double(fadeIn) : 1
         let left = fadeOut > 0 ? Double(endUs - us) / Double(fadeOut) : 1
-        return Float(value * min(max(min(appeared, left), 0), 1) * ends.volume(us))
+        return Float(value * min(max(min(appeared, left), 0), 1) * ends.volume(us) * level(us))
       }
       // The volume moves in a straight line between these, except where two fades meet.
-      let corners = Set([
-        startUs, startUs + fadeIn, endUs - fadeOut, endUs, ends.fadeInUs, ends.totalUs - ends.fadeOutUs,
-      ]).filter { $0 >= startUs && $0 <= endUs }.sorted()
+      let fades = [startUs, startUs + fadeIn, endUs - fadeOut, endUs, ends.fadeInUs, ends.totalUs - ends.fadeOutUs]
+      let corners = Set(fades + points.map(\.us)).filter { $0 >= startUs && $0 <= endUs }.sorted()
       for (from, to) in zip(corners, corners.dropFirst()) {
         if volume(from) == volume(to), volume((from + to) / 2) == volume(from) {
           parameters?.setVolume(volume(from), at: CMTime(microseconds: from))

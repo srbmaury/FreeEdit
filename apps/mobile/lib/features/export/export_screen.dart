@@ -117,13 +117,26 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
           if (doc.hasVideo) ...[
             ChoiceRow(
               label: 'Save as',
-              options: const {false: 'Video (MP4)', true: 'Audio only (M4A)'},
+              options: const {false: 'Video (MP4)', true: 'Audio only'},
               value: audioOnly,
               disabled: doc.hasAudio
                   ? const {}
                   : const {true: 'This project has no sound.'},
               onChanged: (v) =>
                   setState(() => _options = _options.copyWith(audioOnly: v)),
+            ),
+            const SizedBox(height: 16),
+          ],
+          if (audioOnly) ...[
+            ChoiceRow(
+              label: 'Format',
+              options: const {
+                false: 'M4A, a small file',
+                true: 'WAV, for other editors',
+              },
+              value: _options.wav,
+              onChanged: (v) =>
+                  setState(() => _options = _options.copyWith(wav: v)),
             ),
             const SizedBox(height: 16),
           ],
@@ -158,7 +171,8 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
             [
               if (!audioOnly) '${canvas.width} × ${canvas.height}',
               timecode(doc.durationUs),
-              'about ${fileSize(size)}',
+              // A WAV is half as large when the sound isn't in stereo.
+              '${audioOnly && _options.wav ? 'up to' : 'about'} ${fileSize(size)}',
             ].join(' · '),
             style: context.text.bodyMedium,
           ),
@@ -315,7 +329,8 @@ class _ExportScreenState extends ConsumerState<ExportScreen> {
             Text(
               [
                 if (!job.audioOnly) '${e.width} × ${e.height}',
-                timecode(e.durationUs ?? 0),
+                // Sound ends a few samples short of a full second.
+                timecode((e.durationUs ?? 0) + 50000),
                 fileSize(e.sizeBytes ?? 0),
               ].join(' · '),
               textAlign: TextAlign.center,

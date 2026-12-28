@@ -84,6 +84,15 @@ class LabeledSlider extends StatelessWidget {
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
 
+  double get now => value.clamp(min, max);
+  double _step(int by) =>
+      (now + by * (max - min) / (divisions ?? 20)).clamp(min, max);
+  void _nudge(int by) {
+    final next = _step(by);
+    onChanged(next);
+    onChangeEnd?.call(next);
+  }
+
   @override
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
@@ -94,16 +103,25 @@ class LabeledSlider extends StatelessWidget {
           Text(format(value), style: context.text.labelLarge),
         ],
       ),
+      // The slider's own semantics hold a part that covers the whole screen, and
+      // with a few of them VoiceOver finds nothing on it any more.
       Semantics(
+        slider: true,
         label: label,
-        child: Slider(
-          value: value.clamp(min, max),
-          min: min,
-          max: max,
-          divisions: divisions,
-          semanticFormatterCallback: format,
-          onChanged: onChanged,
-          onChangeEnd: onChangeEnd,
+        value: format(now),
+        increasedValue: format(_step(1)),
+        decreasedValue: format(_step(-1)),
+        onIncrease: now < max ? () => _nudge(1) : null,
+        onDecrease: now > min ? () => _nudge(-1) : null,
+        child: ExcludeSemantics(
+          child: Slider(
+            value: now,
+            min: min,
+            max: max,
+            divisions: divisions,
+            onChanged: onChanged,
+            onChangeEnd: onChangeEnd,
+          ),
         ),
       ),
     ],

@@ -52,7 +52,7 @@ object Exports {
             title = request.title
             shownPercent = null
             status = ExportStatus(
-                request.projectId, request.audioOnly,
+                request.projectId, request.audioOnly, request.wav,
                 ExportEvent(jobId = request.jobId, phase = ExportPhase.ENCODING),
             )
         }

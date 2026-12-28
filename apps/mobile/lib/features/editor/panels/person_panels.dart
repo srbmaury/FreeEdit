@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart' hide Clip;
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/providers.dart';
@@ -8,6 +7,7 @@ import '../../../domain/project.dart';
 import '../../../services/media/media_engine.dart';
 import '../editor_controller.dart';
 import 'clip_panels.dart';
+import 'controls.dart';
 import 'panel.dart';
 import 'view_panels.dart';
 
@@ -126,6 +126,7 @@ class _PresenterPanelState extends ConsumerState<PresenterPanel> with Outlined {
         shape: old?.shape ?? PresenterShape.rounded,
         outline: old?.outline,
         effect: old?.effect ?? PresenterEffect.original,
+        motion: old?.motion ?? Motion.none,
         volume: source.hasAudio ? 1 : 0,
         muteMain: source.hasAudio && (old?.muteMain ?? false),
       );
@@ -203,11 +204,17 @@ class _PresenterPanelState extends ConsumerState<PresenterPanel> with Outlined {
             value: p.effect,
             onChanged: (v) => _set(p.copyWith(effect: v)),
           ),
-          ChoiceRow<int?>(
+          ColorRow(
             label: 'Outline',
-            options: const {null: 'None', ...backdropColors},
+            options: backdropColors,
             value: p.outline,
+            onNone: () => _set(p.copyWith(outline: () => null)),
             onChanged: (v) => _set(p.copyWith(outline: () => v)),
+          ),
+          MotionSwitch(
+            key: ValueKey('motion ${p.sourceId}'),
+            motion: p.motion,
+            onChanged: (v) => _set(p.copyWith(motion: v)),
           ),
           if (source.hasAudio) ...[
             ChoiceRow(
@@ -280,43 +287,115 @@ class _PresenterPanelState extends ConsumerState<PresenterPanel> with Outlined {
 }
 
 /// Blurs or replaces what is behind people.
-class BackgroundPanel extends ConsumerWidget {
+class BackgroundPanel extends ConsumerStatefulWidget {
   const BackgroundPanel(this.projectId, {super.key, required this.onClose});
   final String projectId;
   final VoidCallback onClose;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(editorProvider(projectId));
-    final editor = ref.read(editorProvider(projectId).notifier);
-    final background = state.shown.background;
-    void set(Background? b) => editor.tryOut(
-      ref.read(editorProvider(projectId)).shown.copyWith(background: () => b),
-    );
-    Future<void> pick() async {
-      final host = ref.read(mediaProvider).host;
-      try {
-        final file = (await host.pick(PickKind.image, false)).firstOrNull;
-        if (file == null || !context.mounted) return;
-        final now = ref.read(editorProvider(projectId)).shown.background;
-        set(
-          (now ?? const Background()).copyWith(
-            mode: BackgroundMode.image,
-            uri: file.uri,
-          ),
-        );
-      } on PlatformException catch (e) {
-        if (context.mounted) showMessage(context, MediaEngine.errorText(e));
-      }
-    }
+  ConsumerState<BackgroundPanel> createState() => _BackgroundPanelState();
+}
 
+class _BackgroundPanelState extends ConsumerState<BackgroundPanel>
+    with Outlined {
+  @override
+  String get projectId => widget.projectId;
+
+  /// Where most recordings of a screen show the camera.
+  static const _corner = Crop(2 / 3, 2 / 3, 1 / 3, 1 / 3);
+
+  late final EditDoc _doc = ref.read(editorProvider(projectId)).doc;
+  late Background? _background = _doc.background;
+  bool _changed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    later(_show);
+  }
+
+  void _show() {
+    final result = _doc.copyWith(background: () => _background);
+    final area = _background?.area;
+    // Zooms and backdrops would move the area, so it is chosen without them.
+    final view = area == null ? null : result.flat;
+    if (_changed) {
+      editor.tryOut(result, view: view);
+    } else {
+      editor.lookAt(view);
+    }
+    outline(
+      area == null
+          ? null
+          : (
+              x: area.x + area.w / 2,
+              y: area.y + area.h / 2,
+              w: area.w,
+              h: area.h,
+            ),
+    );
+  }
+
+  void _set(Background? next) {
+    setState(() {
+      _background = next;
+      _changed = true;
+    });
+    _show();
+  }
+
+  void _setArea(double x, double y, double w, double h) {
+    final width = w.clamp(Crop.min, 1.0).toDouble();
+    final height = h.clamp(Crop.min, 1.0).toDouble();
+    final area = Crop(
+      x.clamp(0.0, 1 - width).toDouble(),
+      y.clamp(0.0, 1 - height).toDouble(),
+      width,
+      height,
+    );
+    _set(_background!.copyWith(area: () => area));
+  }
+
+  @override
+  void onDrag(double dx, double dy, {required bool resize}) {
+    final a = _background?.area;
+    if (a == null) return;
+    if (!resize) return _setArea(a.x + dx, a.y + dy, a.w, a.h);
+    // The opposite corner stays where it is.
+    _setArea(
+      a.x,
+      a.y,
+      (a.w + dx).clamp(Crop.min, 1 - a.x),
+      (a.h + dy).clamp(Crop.min, 1 - a.y),
+    );
+  }
+
+  Future<void> _pick() async {
+    final picture = await pickPicture(context, ref);
+    if (picture == null || !mounted) return;
+    _set(
+      (_background ?? const Background()).copyWith(
+        mode: BackgroundMode.image,
+        uri: picture.uri,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final b = _background;
+    final area = b?.area;
     return ToolPanel(
       title: 'Background',
-      hint:
-          'Finds the person on your phone and changes what is behind them. '
-          'Works best with one person facing the camera.',
-      onClose: onClose,
-      onApply: state.draft == null ? null : editor.applyDraft,
+      hint: area == null
+          ? 'Finds the person on your phone and changes what is behind them. '
+                'Works best with one person facing the camera.'
+          : 'On the preview, drag the frame over the camera’s picture and drag '
+                'the corner to resize. Nothing outside it changes.',
+      onClose: widget.onClose,
+      onApply: _changed
+          ? () => editor.apply(_doc.copyWith(background: () => _background))
+          : null,
       children: [
         ChoiceRow<BackgroundMode?>(
           label: 'Behind the person',
@@ -326,39 +405,75 @@ class BackgroundPanel extends ConsumerWidget {
             BackgroundMode.color: 'Color',
             BackgroundMode.image: 'Picture',
           },
-          value: background?.mode,
+          value: b?.mode,
           onChanged: (v) {
-            if (v == null) return set(null);
-            final next = (background ?? const Background());
-            if (v == BackgroundMode.image && next.uri.isEmpty) {
-              pick();
-            } else {
-              set(next.copyWith(mode: v));
-            }
+            if (v == null) return _set(null);
+            final next = b ?? const Background();
+            _set(
+              next.copyWith(
+                mode: v,
+                uri: v == BackgroundMode.image && next.uri.isEmpty
+                    ? kStudioUri
+                    : null,
+              ),
+            );
           },
         ),
-        if (background?.mode == BackgroundMode.blur)
+        if (b?.mode == BackgroundMode.blur)
           LabeledSlider(
             label: 'Strength',
-            value: background!.blur,
+            value: b!.blur,
             min: Background.minBlur,
             max: Background.maxBlur,
             format: (v) => '${(v / Background.maxBlur * 100).round()}%',
-            onChanged: (v) => set(background.copyWith(blur: v)),
+            onChanged: (v) => _set(b.copyWith(blur: v)),
           ),
-        if (background?.mode == BackgroundMode.color)
-          ChoiceRow(
-            label: 'Color',
+        if (b?.mode == BackgroundMode.color)
+          ColorRow(
             options: const {0xFFE5E7EB: 'Light gray', ...backdropColors},
-            value: background!.color,
-            onChanged: (v) => set(background.copyWith(color: v)),
+            value: b!.color,
+            onChanged: (v) => _set(b.copyWith(color: v)),
           ),
-        if (background?.mode == BackgroundMode.image)
-          OutlinedButton.icon(
-            onPressed: pick,
-            icon: const Icon(Icons.image_outlined),
-            label: const Text('Choose another picture'),
+        if (b?.mode == BackgroundMode.image) ...[
+          ChoiceRow(
+            label: 'Picture',
+            options: {...kBuiltInPictures, '': 'Your own'},
+            value: b!.ownsPicture ? '' : b.uri,
+            onChanged: (v) => v.isEmpty ? _pick() : _set(b.copyWith(uri: v)),
           ),
+          if (b.ownsPicture)
+            OutlinedButton.icon(
+              onPressed: _pick,
+              icon: const Icon(Icons.image_outlined),
+              label: const Text('Choose another picture'),
+            ),
+        ],
+        if (b != null)
+          ChoiceRow(
+            label: 'Where the camera’s picture is',
+            options: const {false: 'Everywhere', true: 'In one part'},
+            value: area != null,
+            onChanged: (v) =>
+                _set(b.copyWith(area: () => v ? area ?? _corner : null)),
+          ),
+        if (area != null) ...[
+          LabeledSlider(
+            label: 'Width',
+            value: area.w,
+            min: Crop.min,
+            max: 1,
+            format: (v) => '${(v * 100).round()}%',
+            onChanged: (v) => _setArea(area.x, area.y, v, area.h),
+          ),
+          LabeledSlider(
+            label: 'Height',
+            value: area.h,
+            min: Crop.min,
+            max: 1,
+            format: (v) => '${(v * 100).round()}%',
+            onChanged: (v) => _setArea(area.x, area.y, area.w, v),
+          ),
+        ],
       ],
     );
   }

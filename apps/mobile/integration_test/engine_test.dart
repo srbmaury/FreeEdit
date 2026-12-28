@@ -69,6 +69,7 @@ void main() {
   Future<ExportEvent> export(
     EditDoc doc, {
     bool audioOnly = false,
+    bool wav = false,
     int shortSide = 360,
     int bitrate = 1500000,
     void Function(ExportEvent)? onEvent,
@@ -87,8 +88,14 @@ void main() {
         projectId: 'p',
         title: 'Test',
         plan: MediaEngine.plan(doc, shortSide: shortSide),
-        fileName: 'freeedit-$job.${audioOnly ? 'm4a' : 'mp4'}',
+        fileName:
+            'freeedit-$job.${wav
+                ? 'wav'
+                : audioOnly
+                ? 'm4a'
+                : 'mp4'}',
         audioOnly: audioOnly,
+        wav: wav,
         maxFps: 30,
         videoBitrate: bitrate,
         expectedDurationUs: doc.durationUs,
@@ -1017,6 +1024,237 @@ void main() {
     expectDone(await export(doc, audioOnly: true), doc);
     final voice = await open(['voice.m4a']);
     expectDone(await export(voice, audioOnly: true), voice);
+  });
+
+  testWidgets('saves sound as a WAV file', (_) async {
+    final doc = (await open(['talk.mp4'])).trim(0, 0, 4 * s);
+    final e = await export(doc, audioOnly: true, wav: true);
+    expectDone(e, doc);
+    final info = await host.probe(e.outputUri!);
+    expect(info.hasVideo, false);
+    // 16 bits for every sample, and hardly anything else.
+    final rate = info.sizeBytes / (doc.durationUs / s);
+    expect(
+      [
+        48000 * 4,
+        44100 * 4,
+        48000 * 2,
+        44100 * 2,
+      ].map((r) => (rate / r - 1).abs()),
+      contains(lessThan(.05)),
+      reason: '$rate',
+    );
+    final db = await host.loudness(e.outputUri!, kLoudnessWindowUs);
+    expect(db[2 * s ~/ kLoudnessWindowUs], greaterThan(-30));
+    expect(db[3500000 ~/ kLoudnessWindowUs], lessThan(-60));
+  });
+
+  testWidgets('changes the volume of a part', (_) async {
+    final doc = (await open(['voice.m4a'])).updateClip(
+      0,
+      (c) => c.copyWith(
+        speed: 2,
+        levels: const [
+          Level(startUs: 1 * s, endUs: 2 * s, volume: 0, fadeUs: 0),
+          Level(startUs: 2 * s, endUs: 4 * s, volume: .5, fadeUs: 200000),
+        ],
+      ),
+    );
+    final e = await export(doc, audioOnly: true);
+    expectDone(e, doc);
+    final db = await host.loudness(e.outputUri!, kLoudnessWindowUs);
+    double at(int us) => db[us ~/ kLoudnessWindowUs];
+    final normal = at(250000);
+    expect(at(750000), lessThan(-60));
+    expect(at(1100000), closeTo(normal - 12, 2.5), reason: 'half way');
+    expect(at(1500000), closeTo(normal - 6, 1));
+    expect(at(1900000), closeTo(normal - 2.5, 1.5), reason: 'half way back');
+    expect(at(2250000), closeTo(normal, 1));
+  });
+
+  testWidgets('fills, turns and fades shapes', (_) async {
+    Mark mark(MarkKind kind, double x, double y) => Mark(
+      id: id(),
+      kind: kind,
+      startUs: 0,
+      endUs: 4 * s,
+      x: x,
+      y: y,
+      w: .2,
+      h: .2,
+      color: 0xFF000000,
+    );
+    // The two loops of the drawing share one picture, whose left half is red.
+    final recorder = ui.PictureRecorder();
+    ui.Canvas(recorder)
+      ..drawColor(const ui.Color(0xFF00FF00), ui.BlendMode.src)
+      ..drawRect(
+        const ui.Rect.fromLTWH(0, 0, 100, 40),
+        ui.Paint()..color = const ui.Color(0xFFFF0000),
+      );
+    final image = await recorder.endRecording().toImage(200, 40);
+    final png = await image.toByteData(format: ui.ImageByteFormat.png);
+    final picture = File('${_samples.path}/halves.png')
+      ..writeAsBytesSync(png!.buffer.asUint8List());
+    List<double> loop(double left) => [
+      left,
+      0,
+      left + .4,
+      0,
+      left + .4,
+      1,
+      left,
+      1,
+      left,
+      0,
+    ];
+    final doc = (await open(['blue.mp4'])).copyWith(
+      marks: [
+        mark(MarkKind.box, .15, .2).copyWith(fill: () => 0xFFFF0000),
+        // A bar that turns until it stands.
+        mark(
+          MarkKind.box,
+          .5,
+          .25,
+        ).copyWith(w: .3, h: .06, rotation: 90, fill: () => 0xFFFF0000),
+        mark(
+          MarkKind.circle,
+          .85,
+          .2,
+        ).copyWith(fill: () => 0xFFFF0000, opacity: .5),
+        mark(MarkKind.drawing, .5, .75).copyWith(
+          w: .8,
+          h: .3,
+          fillUri: 'file://${picture.path}',
+          strokes: [
+            Stroke(loop(0), .005, 0xFFFFFFFF),
+            Stroke(loop(.6), .005, 0xFFFFFFFF),
+          ],
+        ),
+      ],
+    );
+    final e = await export(doc);
+    expectDone(e, doc);
+    Future<(int, int, int)> at(double x, double y) =>
+        rgb(e.outputUri!, 1 * s, x, y);
+    expect((await at(.15, .2)).$1, greaterThan(200), reason: 'filled');
+    expect((await at(.5, .06)).$1, greaterThan(200), reason: 'stands');
+    expect((await at(.6, .25)).$1, lessThan(60), reason: 'lies no more');
+    final (red, _, blue) = await at(.85, .2);
+    expect([red, blue], everyElement(closeTo(127, 30)), reason: 'see-through');
+    expect((await at(.25, .75)).$1, greaterThan(200), reason: 'left half');
+    expect((await at(.75, .75)).$2, greaterThan(200), reason: 'right half');
+    expect((await at(.5, .75)).$3, greaterThan(200), reason: 'between them');
+    await playToEnd(doc, [1 * s]);
+  });
+
+  testWidgets('moves and grows texts and shapes', (_) async {
+    final doc = (await open(['blue.mp4'])).copyWith(
+      marks: [
+        // From the left edge to the right, and three times as large.
+        Mark(
+          id: id(),
+          kind: MarkKind.box,
+          startUs: 0,
+          endUs: 4 * s,
+          x: .2,
+          y: .3,
+          w: .1,
+          h: .1,
+          color: 0xFFFF0000,
+          fill: 0xFFFF0000,
+          motion: MarkMotion.move,
+          moveX: .6,
+          zoomTo: 3,
+        ),
+      ],
+      texts: [
+        TextItem(
+          id: id(),
+          text: '\u2588\u2588',
+          startUs: 0,
+          endUs: 4 * s,
+          y: .5,
+          size: .1,
+          color: 0xFFFF0000,
+          box: TextBox.light,
+          font: TextFont.mono,
+          motion: const Motion(dy: .35, from: 3, to: 1),
+        ),
+      ],
+    );
+    final e = await export(doc);
+    expectDone(e, doc);
+    Future<int> red(int us, double x, double y) async =>
+        (await rgb(e.outputUri!, us, x, y)).$1;
+    expect(await red(0, .2, .3), greaterThan(200));
+    expect(await red(0, .3, .3), lessThan(60));
+    expect(await red(2 * s, .5, .3), greaterThan(180));
+    expect(await red(2 * s, .2, .3), lessThan(60));
+    // Now .3 wide around .8.
+    expect(await red(3900000, .69, .3), greaterThan(200));
+    expect(await red(3900000, .8, .42), greaterThan(200));
+    expect(await red(3900000, .6, .3), lessThan(60));
+    // The text is large in the middle first, and small at the bottom last.
+    expect(await red(0, .5, .57), greaterThan(180));
+    expect(await red(3900000, .5, .57), lessThan(60));
+    expect(await red(3900000, .5, .84), greaterThan(180));
+    await playToEnd(doc, [2 * s, 1 * s]);
+  });
+
+  testWidgets('moves and grows the second video', (_) async {
+    final main = await open(['blue.mp4']);
+    final second = (await open(['red.mp4'])).sources.single;
+    final doc = main.copyWith(
+      sources: [...main.sources, second],
+      presenter: () => Presenter(
+        sourceId: second.id,
+        startUs: 0,
+        inUs: 0,
+        outUs: 4 * s,
+        x: .2,
+        y: .3,
+        w: .2,
+        h: .2,
+        shape: PresenterShape.box,
+        outline: 0xFFFFFFFF,
+        motion: const Motion(dx: .5, dy: .3, to: 2),
+      ),
+    );
+    final e = await export(doc);
+    expectDone(e, doc);
+    Future<(int, int, int)> at(int us, double x, double y) =>
+        rgb(e.outputUri!, us, x, y);
+    expect((await at(0, .2, .3)).$1, greaterThan(200));
+    expect((await at(0, .32, .3)).$1, lessThan(60));
+    // Now .4 wide around .7, .6.
+    expect((await at(3900000, .54, .6)).$1, greaterThan(200));
+    expect((await at(3900000, .7, .75)).$1, greaterThan(200));
+    expect((await at(3900000, .47, .6)).$1, lessThan(60));
+    expect((await at(3900000, .7, .782)).$2, greaterThan(150));
+    await playToEnd(doc, [2 * s]);
+  });
+
+  testWidgets('changes the background of one area only', (_) async {
+    final doc = (await open(['blue.mp4'])).copyWith(
+      background: () => const Background(
+        mode: BackgroundMode.image,
+        uri: 'freeedit-asset:forest',
+        area: Crop(.5, .5, .5, .5),
+      ),
+    );
+    final e = await export(doc);
+    expectDone(e, doc);
+    // Nobody is there, so all of the area becomes the picture. It goes from a
+    // light green at the top left to a dark one.
+    final (_, light, _) = await rgb(e.outputUri!, 1 * s, .53, .54);
+    final (_, dark, _) = await rgb(e.outputUri!, 1 * s, .97, .96);
+    expect(light, inInclusiveRange(185, 230));
+    expect(dark, inInclusiveRange(90, 135));
+    for (final (x, y) in [(.25, .75), (.75, .25), (.48, .48)]) {
+      final (r, _, b) = await rgb(e.outputUri!, 1 * s, x, y);
+      expect((r < 40, b > 200), (true, true), reason: 'at $x, $y');
+    }
   });
 
   testWidgets('cancels, then exports again', (_) async {
