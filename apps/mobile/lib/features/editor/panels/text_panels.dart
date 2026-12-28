@@ -10,6 +10,7 @@ import '../../../domain/srt.dart';
 import '../../../services/media/media_engine.dart';
 import '../editor_controller.dart';
 import 'clip_panels.dart';
+import 'controls.dart';
 import 'panel.dart';
 
 /// Carries drags on the preview to the open text tool.
@@ -20,15 +21,6 @@ class TextDrag extends Notifier<Offset> {
 }
 
 final textDragProvider = NotifierProvider<TextDrag, Offset>(TextDrag.new);
-
-/// Colours for text and shapes.
-const kMarkColors = {
-  0xFFFFFFFF: 'White',
-  0xFF171717: 'Black',
-  0xFFFACC15: 'Yellow',
-  0xFF8AB4F8: 'Blue',
-  0xFFF87171: 'Red',
-};
 
 class TextPanel extends ConsumerStatefulWidget {
   const TextPanel(
@@ -49,6 +41,9 @@ class TextPanel extends ConsumerStatefulWidget {
 
 class _TextPanelState extends ConsumerState<TextPanel> {
   late TextItem _item;
+
+  /// The text as it is in the project, or null for a new one.
+  late TextItem? _saved = widget.item;
   late final TextEditingController _text;
 
   EditorController get _editor =>
@@ -88,6 +83,23 @@ class _TextPanelState extends ConsumerState<TextPanel> {
     ]..sort((a, b) => a.startUs.compareTo(b.startUs)),
   );
 
+  /// Saves this text and goes on with a copy of it.
+  void _duplicate() {
+    final copy = _item.copyWith(
+      id: ProjectId.next(),
+      y: _item.y > .5 ? _item.y - .12 : _item.y + .12,
+    );
+    final doc = _with(_item);
+    _editor.apply(
+      doc.copyWith(
+        texts: [...doc.texts, copy]
+          ..sort((a, b) => a.startUs.compareTo(b.startUs)),
+      ),
+    );
+    setState(() => _item = _saved = copy);
+    showMessage(context, 'Duplicated. You are editing the copy.');
+  }
+
   void _set(TextItem item) {
     setState(() => _item = item);
     if (item.text.trim().isNotEmpty) _editor.tryOut(_with(item));
@@ -104,18 +116,13 @@ class _TextPanelState extends ConsumerState<TextPanel> {
       );
     });
     final total = _doc.durationUs;
-    final place = switch (_item.y) {
-      < .33 => 0,
-      < .67 => 1,
-      _ => 2,
-    };
     return ToolPanel(
-      title: widget.item == null ? 'Add text' : 'Edit text',
+      title: _saved == null ? 'Add text' : 'Edit text',
       hint: 'Drag on the preview to move the text.',
       onClose: widget.onClose,
-      unsaved: widget.item == null
+      unsaved: _saved == null
           ? _item.text.trim().isNotEmpty
-          : !identical(_item, widget.item),
+          : !identical(_item, _saved),
       onApply: _item.text.trim().isEmpty
           ? null
           : () => _editor.apply(_with(_item)),
@@ -130,33 +137,11 @@ class _TextPanelState extends ConsumerState<TextPanel> {
           decoration: const InputDecoration(labelText: 'Text'),
           onChanged: (v) => _set(_item.copyWith(text: v)),
         ),
-        ChoiceRow(
-          label: 'Position',
-          options: const {0: 'Top', 1: 'Center', 2: 'Bottom'},
-          value: place,
-          onChanged: (v) =>
-              _set(_item.copyWith(x: .5, y: const [.12, .5, .85][v])),
-        ),
-        LabeledSlider(
-          label: 'Size',
-          value: _item.size,
-          min: .03,
-          max: .2,
-          divisions: 34,
-          format: (v) => '${(v * 1000).round()}',
-          onChanged: (v) => _set(_item.copyWith(size: v)),
-        ),
-        ChoiceRow(
-          label: 'Color',
-          options: kMarkColors,
-          value: _item.color,
-          onChanged: (v) => _set(_item.copyWith(color: v)),
-        ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Dark background'),
-          value: _item.background,
-          onChanged: (v) => _set(_item.copyWith(background: v)),
+        TextLook(item: _item, onChanged: _set),
+        MotionSwitch(
+          key: ValueKey(_item.id),
+          motion: _item.motion,
+          onChanged: (v) => _set(_item.copyWith(motion: v)),
         ),
         TimeField(
           label: 'Appears',
@@ -171,7 +156,18 @@ class _TextPanelState extends ConsumerState<TextPanel> {
             _item.copyWith(endUs: v.clamp(_item.startUs + 100000, total)),
           ),
         ),
-        if (widget.item != null)
+        CopyButtons(
+          onDuplicate: _item.text.trim().isEmpty ? null : _duplicate,
+          onCopy: () {
+            ref.read(copiedStyleProvider.notifier).text(_item);
+            showMessage(context, 'Style copied. Paste it on another text.');
+          },
+          onPaste: switch (ref.watch(copiedStyleProvider).text) {
+            final style? => () => _set(_item.styled(style)),
+            null => null,
+          },
+        ),
+        if (_saved != null)
           OutlinedButton.icon(
             onPressed: () {
               _editor.apply(_with(null));
@@ -217,6 +213,9 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
       if (t.isCaption) t,
   ];
   late String? _editing = widget.item?.id;
+
+  /// Whether the look of all captions is being changed.
+  bool _styling = false;
   bool _changed = false;
 
   @override
@@ -224,6 +223,7 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
     super.didUpdateWidget(old);
     if (old.opened != widget.opened && widget.item != null) {
       _tidy();
+      _styling = false;
       _editing = widget.item!.id;
     }
   }
@@ -263,7 +263,24 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
   void _done() => setState(() {
     _tidy();
     _editing = null;
+    _styling = false;
   });
+
+  /// Gives every caption the look and the place of [item].
+  void _styleAll(TextItem item) => _set([
+    for (final c in _cues) c.styled(item).copyWith(x: item.x, y: item.y),
+  ]);
+
+  void _drag(Offset d) {
+    TextItem moved(TextItem c) =>
+        c.copyWith(x: (c.x + d.dx).clamp(0, 1), y: (c.y + d.dy).clamp(0, 1));
+    final cue = _cues.where((c) => c.id == _editing).firstOrNull;
+    if (cue != null) {
+      _change(moved(cue));
+    } else if (_styling && _cues.isNotEmpty) {
+      _styleAll(moved(_cues.first));
+    }
+  }
 
   Future<void> _import() async {
     final media = ref.read(mediaProvider);
@@ -309,15 +326,22 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
     }
   }
 
-  TextItem _caption(String text, int startUs, int endUs) => TextItem(
-    id: ProjectId.next(),
-    text: text,
-    startUs: startUs,
-    endUs: endUs,
-    size: .05,
-    y: .9,
-    isCaption: true,
-  );
+  /// Looks like the captions that are there already.
+  TextItem _caption(String text, int startUs, int endUs) {
+    final item = TextItem(
+      id: ProjectId.next(),
+      text: text,
+      startUs: startUs,
+      endUs: endUs,
+      size: .05,
+      y: .9,
+      isCaption: true,
+    );
+    final like = _cues.firstOrNull;
+    return like == null
+        ? item
+        : item.styled(like).copyWith(x: like.x, y: like.y);
+  }
 
   void _add() {
     final total = _doc.durationUs;
@@ -340,8 +364,22 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(textDragProvider, (_, d) => _drag(d));
     final cue = _cues.where((c) => c.id == _editing).firstOrNull;
     if (cue != null) return _captionEditor(cue);
+    if (_styling && _cues.isNotEmpty) {
+      return ToolPanel(
+        title: 'Look of all captions',
+        hint: 'Drag on the preview to move them.',
+        action: 'Done',
+        onClose: widget.onClose,
+        onBack: _done,
+        unsaved: _changed,
+        closes: false,
+        onApply: _done,
+        children: [TextLook(item: _cues.first, onChanged: _styleAll)],
+      );
+    }
     return ToolPanel(
       title: 'Subtitles',
       hint: _cues.isEmpty
@@ -388,6 +426,19 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
             ),
           ],
         ),
+        if (_cues.isNotEmpty)
+          OutlinedButton.icon(
+            onPressed: () {
+              setState(() => _styling = true);
+              final at = _editor.preview.value.positionUs;
+              // Something to look at.
+              if (!_cues.any((c) => at >= c.startUs && at < c.endUs)) {
+                _editor.seek(_cues.first.startUs);
+              }
+            },
+            icon: const Icon(Icons.format_size),
+            label: const Text('Look of all captions'),
+          ),
       ],
     );
   }
@@ -431,6 +482,40 @@ class _SubtitlesPanelState extends ConsumerState<SubtitlesPanel> {
           final end = v.clamp(cue.startUs + 100000, _doc.durationUs);
           _change(cue.copyWith(endUs: end));
           _editor.seek(end - 40000);
+        },
+      ),
+      TextLook(item: cue, onChanged: _change),
+      if (_cues.length > 1)
+        OutlinedButton.icon(
+          onPressed: () {
+            _styleAll(cue);
+            showMessage(context, 'All captions look like this one now.');
+          },
+          icon: const Icon(Icons.done_all),
+          label: const Text('Use this look for all captions'),
+        ),
+      CopyButtons(
+        onDuplicate: cue.endUs + 100000 > _doc.durationUs
+            ? null
+            : () {
+                final copy = cue.copyWith(
+                  id: ProjectId.next(),
+                  startUs: cue.endUs,
+                  endUs: (cue.endUs * 2 - cue.startUs).clamp(
+                    0,
+                    _doc.durationUs,
+                  ),
+                );
+                _set([..._cues, copy]);
+                _edit(copy);
+              },
+        onCopy: () {
+          ref.read(copiedStyleProvider.notifier).text(cue);
+          showMessage(context, 'Style copied. Paste it on another text.');
+        },
+        onPaste: switch (ref.watch(copiedStyleProvider).text) {
+          final style? => () => _change(cue.styled(style)),
+          null => null,
         },
       ),
       OutlinedButton.icon(

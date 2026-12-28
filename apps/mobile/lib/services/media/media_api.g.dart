@@ -308,6 +308,7 @@ class PlanClip {
     required this.fadeUs,
     required this.hasAudio,
     required this.volume,
+    required this.envelope,
     this.noiseKept,
     required this.look,
     required this.lookIntensity,
@@ -333,6 +334,11 @@ class PlanClip {
   bool hasAudio;
 
   double volume;
+
+  /// Times in the clip as it plays, in microseconds, and what the volume is
+  /// multiplied with there, in turn. It changes evenly between them. Empty when
+  /// it never does.
+  Float64List envelope;
 
   /// Share of the background noise to leave in, or null to leave the sound alone.
   double? noiseKept;
@@ -360,6 +366,7 @@ class PlanClip {
       fadeUs,
       hasAudio,
       volume,
+      envelope,
       noiseKept,
       look,
       lookIntensity,
@@ -385,13 +392,14 @@ class PlanClip {
       fadeUs: result[5]! as int,
       hasAudio: result[6]! as bool,
       volume: result[7]! as double,
-      noiseKept: result[8] as double?,
-      look: result[9]! as String,
-      lookIntensity: result[10]! as double,
-      cropX: result[11]! as double,
-      cropY: result[12]! as double,
-      cropW: result[13]! as double,
-      cropH: result[14]! as double,
+      envelope: result[8]! as Float64List,
+      noiseKept: result[9] as double?,
+      look: result[10]! as String,
+      lookIntensity: result[11]! as double,
+      cropX: result[12]! as double,
+      cropY: result[13]! as double,
+      cropW: result[14]! as double,
+      cropH: result[15]! as double,
     );
   }
 
@@ -412,6 +420,7 @@ class PlanClip {
         _deepEquals(fadeUs, other.fadeUs) &&
         _deepEquals(hasAudio, other.hasAudio) &&
         _deepEquals(volume, other.volume) &&
+        _deepEquals(envelope, other.envelope) &&
         _deepEquals(noiseKept, other.noiseKept) &&
         _deepEquals(look, other.look) &&
         _deepEquals(lookIntensity, other.lookIntensity) &&
@@ -427,7 +436,7 @@ class PlanClip {
 
   @override
   String toString() {
-    return 'PlanClip(uri: $uri, sourceDurationUs: $sourceDurationUs, inUs: $inUs, outUs: $outUs, speed: $speed, fadeUs: $fadeUs, hasAudio: $hasAudio, volume: $volume, noiseKept: $noiseKept, look: $look, lookIntensity: $lookIntensity, cropX: $cropX, cropY: $cropY, cropW: $cropW, cropH: $cropH)';
+    return 'PlanClip(uri: $uri, sourceDurationUs: $sourceDurationUs, inUs: $inUs, outUs: $outUs, speed: $speed, fadeUs: $fadeUs, hasAudio: $hasAudio, volume: $volume, envelope: $envelope, noiseKept: $noiseKept, look: $look, lookIntensity: $lookIntensity, cropX: $cropX, cropY: $cropY, cropW: $cropW, cropH: $cropH)';
   }
 }
 
@@ -440,8 +449,13 @@ class PlanText {
     required this.y,
     required this.size,
     required this.color,
-    required this.background,
+    required this.box,
     required this.bold,
+    required this.font,
+    required this.moveX,
+    required this.moveY,
+    required this.zoomFrom,
+    required this.zoomTo,
   });
 
   String text;
@@ -458,12 +472,41 @@ class PlanText {
 
   int color;
 
-  bool background;
+  /// "none", "dark" or "light", for what is behind it.
+  String box;
 
   bool bold;
 
+  /// "sans", "serif" or "mono".
+  String font;
+
+  /// How far it has moved at the end, in fractions of the canvas, and its size
+  /// at the start and the end.
+  double moveX;
+
+  double moveY;
+
+  double zoomFrom;
+
+  double zoomTo;
+
   List<Object?> _toList() {
-    return <Object?>[text, startUs, endUs, x, y, size, color, background, bold];
+    return <Object?>[
+      text,
+      startUs,
+      endUs,
+      x,
+      y,
+      size,
+      color,
+      box,
+      bold,
+      font,
+      moveX,
+      moveY,
+      zoomFrom,
+      zoomTo,
+    ];
   }
 
   Object encode() {
@@ -480,8 +523,13 @@ class PlanText {
       y: result[4]! as double,
       size: result[5]! as double,
       color: result[6]! as int,
-      background: result[7]! as bool,
+      box: result[7]! as String,
       bold: result[8]! as bool,
+      font: result[9]! as String,
+      moveX: result[10]! as double,
+      moveY: result[11]! as double,
+      zoomFrom: result[12]! as double,
+      zoomTo: result[13]! as double,
     );
   }
 
@@ -501,8 +549,13 @@ class PlanText {
         _deepEquals(y, other.y) &&
         _deepEquals(size, other.size) &&
         _deepEquals(color, other.color) &&
-        _deepEquals(background, other.background) &&
-        _deepEquals(bold, other.bold);
+        _deepEquals(box, other.box) &&
+        _deepEquals(bold, other.bold) &&
+        _deepEquals(font, other.font) &&
+        _deepEquals(moveX, other.moveX) &&
+        _deepEquals(moveY, other.moveY) &&
+        _deepEquals(zoomFrom, other.zoomFrom) &&
+        _deepEquals(zoomTo, other.zoomTo);
   }
 
   @override
@@ -511,7 +564,7 @@ class PlanText {
 
   @override
   String toString() {
-    return 'PlanText(text: $text, startUs: $startUs, endUs: $endUs, x: $x, y: $y, size: $size, color: $color, background: $background, bold: $bold)';
+    return 'PlanText(text: $text, startUs: $startUs, endUs: $endUs, x: $x, y: $y, size: $size, color: $color, box: $box, bold: $bold, font: $font, moveX: $moveX, moveY: $moveY, zoomFrom: $zoomFrom, zoomTo: $zoomTo)';
   }
 }
 
@@ -519,7 +572,12 @@ class PlanText {
 /// canvas, and [x] and [y] are its centre.
 /// A line through [points], x and y in turn, in fractions of the mark's box.
 class PlanStroke {
-  PlanStroke({required this.points, required this.width, required this.color});
+  PlanStroke({
+    required this.points,
+    required this.width,
+    required this.color,
+    required this.closed,
+  });
 
   Float64List points;
 
@@ -528,8 +586,11 @@ class PlanStroke {
 
   int color;
 
+  /// Whether its inside can be filled.
+  bool closed;
+
   List<Object?> _toList() {
-    return <Object?>[points, width, color];
+    return <Object?>[points, width, color, closed];
   }
 
   Object encode() {
@@ -542,6 +603,7 @@ class PlanStroke {
       points: result[0]! as Float64List,
       width: result[1]! as double,
       color: result[2]! as int,
+      closed: result[3]! as bool,
     );
   }
 
@@ -556,7 +618,8 @@ class PlanStroke {
     }
     return _deepEquals(points, other.points) &&
         _deepEquals(width, other.width) &&
-        _deepEquals(color, other.color);
+        _deepEquals(color, other.color) &&
+        _deepEquals(closed, other.closed);
   }
 
   @override
@@ -565,7 +628,7 @@ class PlanStroke {
 
   @override
   String toString() {
-    return 'PlanStroke(points: $points, width: $width, color: $color)';
+    return 'PlanStroke(points: $points, width: $width, color: $color, closed: $closed)';
   }
 }
 
@@ -587,6 +650,12 @@ class PlanMark {
     required this.slideX,
     required this.moveX,
     required this.moveY,
+    required this.zoomFrom,
+    required this.zoomTo,
+    required this.opacity,
+    required this.rotation,
+    this.fill,
+    required this.fillUri,
     required this.easeUs,
     required this.startUs,
     required this.endUs,
@@ -629,6 +698,22 @@ class PlanMark {
 
   double moveY;
 
+  /// Its size at the start and the end.
+  double zoomFrom;
+
+  double zoomTo;
+
+  /// For a spotlight, how dark it makes what is around it.
+  double opacity;
+
+  /// Clockwise around its centre, in degrees.
+  double rotation;
+
+  /// The color or the picture inside a box, a circle or closed lines.
+  int? fill;
+
+  String fillUri;
+
   int easeUs;
 
   int startUs;
@@ -653,6 +738,12 @@ class PlanMark {
       slideX,
       moveX,
       moveY,
+      zoomFrom,
+      zoomTo,
+      opacity,
+      rotation,
+      fill,
+      fillUri,
       easeUs,
       startUs,
       endUs,
@@ -682,9 +773,15 @@ class PlanMark {
       slideX: result[13]! as double,
       moveX: result[14]! as double,
       moveY: result[15]! as double,
-      easeUs: result[16]! as int,
-      startUs: result[17]! as int,
-      endUs: result[18]! as int,
+      zoomFrom: result[16]! as double,
+      zoomTo: result[17]! as double,
+      opacity: result[18]! as double,
+      rotation: result[19]! as double,
+      fill: result[20] as int?,
+      fillUri: result[21]! as String,
+      easeUs: result[22]! as int,
+      startUs: result[23]! as int,
+      endUs: result[24]! as int,
     );
   }
 
@@ -713,6 +810,12 @@ class PlanMark {
         _deepEquals(slideX, other.slideX) &&
         _deepEquals(moveX, other.moveX) &&
         _deepEquals(moveY, other.moveY) &&
+        _deepEquals(zoomFrom, other.zoomFrom) &&
+        _deepEquals(zoomTo, other.zoomTo) &&
+        _deepEquals(opacity, other.opacity) &&
+        _deepEquals(rotation, other.rotation) &&
+        _deepEquals(fill, other.fill) &&
+        _deepEquals(fillUri, other.fillUri) &&
         _deepEquals(easeUs, other.easeUs) &&
         _deepEquals(startUs, other.startUs) &&
         _deepEquals(endUs, other.endUs);
@@ -724,7 +827,7 @@ class PlanMark {
 
   @override
   String toString() {
-    return 'PlanMark(kind: $kind, x: $x, y: $y, w: $w, h: $h, color: $color, left: $left, down: $down, text: $text, uri: $uri, ink: $ink, strokes: $strokes, fades: $fades, slideX: $slideX, moveX: $moveX, moveY: $moveY, easeUs: $easeUs, startUs: $startUs, endUs: $endUs)';
+    return 'PlanMark(kind: $kind, x: $x, y: $y, w: $w, h: $h, color: $color, left: $left, down: $down, text: $text, uri: $uri, ink: $ink, strokes: $strokes, fades: $fades, slideX: $slideX, moveX: $moveX, moveY: $moveY, zoomFrom: $zoomFrom, zoomTo: $zoomTo, opacity: $opacity, rotation: $rotation, fill: $fill, fillUri: $fillUri, easeUs: $easeUs, startUs: $startUs, endUs: $endUs)';
   }
 }
 
@@ -811,6 +914,10 @@ class PlanBackground {
     required this.blur,
     required this.color,
     required this.uri,
+    required this.areaX,
+    required this.areaY,
+    required this.areaW,
+    required this.areaH,
   });
 
   String mode;
@@ -820,10 +927,20 @@ class PlanBackground {
 
   int color;
 
+  /// A picture, or "freeedit-asset:" with the name of one of the app's own.
   String uri;
 
+  /// The part of the canvas it is for, in fractions of it.
+  double areaX;
+
+  double areaY;
+
+  double areaW;
+
+  double areaH;
+
   List<Object?> _toList() {
-    return <Object?>[mode, blur, color, uri];
+    return <Object?>[mode, blur, color, uri, areaX, areaY, areaW, areaH];
   }
 
   Object encode() {
@@ -837,6 +954,10 @@ class PlanBackground {
       blur: result[1]! as double,
       color: result[2]! as int,
       uri: result[3]! as String,
+      areaX: result[4]! as double,
+      areaY: result[5]! as double,
+      areaW: result[6]! as double,
+      areaH: result[7]! as double,
     );
   }
 
@@ -852,7 +973,11 @@ class PlanBackground {
     return _deepEquals(mode, other.mode) &&
         _deepEquals(blur, other.blur) &&
         _deepEquals(color, other.color) &&
-        _deepEquals(uri, other.uri);
+        _deepEquals(uri, other.uri) &&
+        _deepEquals(areaX, other.areaX) &&
+        _deepEquals(areaY, other.areaY) &&
+        _deepEquals(areaW, other.areaW) &&
+        _deepEquals(areaH, other.areaH);
   }
 
   @override
@@ -861,7 +986,7 @@ class PlanBackground {
 
   @override
   String toString() {
-    return 'PlanBackground(mode: $mode, blur: $blur, color: $color, uri: $uri)';
+    return 'PlanBackground(mode: $mode, blur: $blur, color: $color, uri: $uri, areaX: $areaX, areaY: $areaY, areaW: $areaW, areaH: $areaH)';
   }
 }
 
@@ -882,6 +1007,10 @@ class PlanPresenter {
     required this.effect,
     required this.hasAudio,
     required this.volume,
+    required this.moveX,
+    required this.moveY,
+    required this.zoomFrom,
+    required this.zoomTo,
   });
 
   String uri;
@@ -916,6 +1045,16 @@ class PlanPresenter {
 
   double volume;
 
+  /// How far it has moved at the end, in fractions of the canvas, and its size
+  /// at the start and the end.
+  double moveX;
+
+  double moveY;
+
+  double zoomFrom;
+
+  double zoomTo;
+
   List<Object?> _toList() {
     return <Object?>[
       uri,
@@ -932,6 +1071,10 @@ class PlanPresenter {
       effect,
       hasAudio,
       volume,
+      moveX,
+      moveY,
+      zoomFrom,
+      zoomTo,
     ];
   }
 
@@ -956,6 +1099,10 @@ class PlanPresenter {
       effect: result[11]! as String,
       hasAudio: result[12]! as bool,
       volume: result[13]! as double,
+      moveX: result[14]! as double,
+      moveY: result[15]! as double,
+      zoomFrom: result[16]! as double,
+      zoomTo: result[17]! as double,
     );
   }
 
@@ -981,7 +1128,11 @@ class PlanPresenter {
         _deepEquals(outline, other.outline) &&
         _deepEquals(effect, other.effect) &&
         _deepEquals(hasAudio, other.hasAudio) &&
-        _deepEquals(volume, other.volume);
+        _deepEquals(volume, other.volume) &&
+        _deepEquals(moveX, other.moveX) &&
+        _deepEquals(moveY, other.moveY) &&
+        _deepEquals(zoomFrom, other.zoomFrom) &&
+        _deepEquals(zoomTo, other.zoomTo);
   }
 
   @override
@@ -990,7 +1141,7 @@ class PlanPresenter {
 
   @override
   String toString() {
-    return 'PlanPresenter(uri: $uri, sourceDurationUs: $sourceDurationUs, startUs: $startUs, inUs: $inUs, outUs: $outUs, x: $x, y: $y, w: $w, h: $h, radius: $radius, outline: $outline, effect: $effect, hasAudio: $hasAudio, volume: $volume)';
+    return 'PlanPresenter(uri: $uri, sourceDurationUs: $sourceDurationUs, startUs: $startUs, inUs: $inUs, outUs: $outUs, x: $x, y: $y, w: $w, h: $h, radius: $radius, outline: $outline, effect: $effect, hasAudio: $hasAudio, volume: $volume, moveX: $moveX, moveY: $moveY, zoomFrom: $zoomFrom, zoomTo: $zoomTo)';
   }
 }
 
@@ -1395,6 +1546,7 @@ class ExportRequest {
     required this.plan,
     required this.fileName,
     required this.audioOnly,
+    required this.wav,
     required this.maxFps,
     required this.videoBitrate,
     required this.expectedDurationUs,
@@ -1413,6 +1565,9 @@ class ExportRequest {
 
   bool audioOnly;
 
+  /// Whether sound is saved as it is in a WAV file, not compressed.
+  bool wav;
+
   int maxFps;
 
   int videoBitrate;
@@ -1427,6 +1582,7 @@ class ExportRequest {
       plan,
       fileName,
       audioOnly,
+      wav,
       maxFps,
       videoBitrate,
       expectedDurationUs,
@@ -1446,9 +1602,10 @@ class ExportRequest {
       plan: result[3]! as EditPlan,
       fileName: result[4]! as String,
       audioOnly: result[5]! as bool,
-      maxFps: result[6]! as int,
-      videoBitrate: result[7]! as int,
-      expectedDurationUs: result[8]! as int,
+      wav: result[6]! as bool,
+      maxFps: result[7]! as int,
+      videoBitrate: result[8]! as int,
+      expectedDurationUs: result[9]! as int,
     );
   }
 
@@ -1467,6 +1624,7 @@ class ExportRequest {
         _deepEquals(plan, other.plan) &&
         _deepEquals(fileName, other.fileName) &&
         _deepEquals(audioOnly, other.audioOnly) &&
+        _deepEquals(wav, other.wav) &&
         _deepEquals(maxFps, other.maxFps) &&
         _deepEquals(videoBitrate, other.videoBitrate) &&
         _deepEquals(expectedDurationUs, other.expectedDurationUs);
@@ -1478,7 +1636,7 @@ class ExportRequest {
 
   @override
   String toString() {
-    return 'ExportRequest(jobId: $jobId, projectId: $projectId, title: $title, plan: $plan, fileName: $fileName, audioOnly: $audioOnly, maxFps: $maxFps, videoBitrate: $videoBitrate, expectedDurationUs: $expectedDurationUs)';
+    return 'ExportRequest(jobId: $jobId, projectId: $projectId, title: $title, plan: $plan, fileName: $fileName, audioOnly: $audioOnly, wav: $wav, maxFps: $maxFps, videoBitrate: $videoBitrate, expectedDurationUs: $expectedDurationUs)';
   }
 }
 
@@ -1587,6 +1745,7 @@ class ExportStatus {
   ExportStatus({
     required this.projectId,
     required this.audioOnly,
+    required this.wav,
     required this.event,
   });
 
@@ -1594,10 +1753,12 @@ class ExportStatus {
 
   bool audioOnly;
 
+  bool wav;
+
   ExportEvent event;
 
   List<Object?> _toList() {
-    return <Object?>[projectId, audioOnly, event];
+    return <Object?>[projectId, audioOnly, wav, event];
   }
 
   Object encode() {
@@ -1609,7 +1770,8 @@ class ExportStatus {
     return ExportStatus(
       projectId: result[0]! as String,
       audioOnly: result[1]! as bool,
-      event: result[2]! as ExportEvent,
+      wav: result[2]! as bool,
+      event: result[3]! as ExportEvent,
     );
   }
 
@@ -1624,6 +1786,7 @@ class ExportStatus {
     }
     return _deepEquals(projectId, other.projectId) &&
         _deepEquals(audioOnly, other.audioOnly) &&
+        _deepEquals(wav, other.wav) &&
         _deepEquals(event, other.event);
   }
 
@@ -1633,7 +1796,7 @@ class ExportStatus {
 
   @override
   String toString() {
-    return 'ExportStatus(projectId: $projectId, audioOnly: $audioOnly, event: $event)';
+    return 'ExportStatus(projectId: $projectId, audioOnly: $audioOnly, wav: $wav, event: $event)';
   }
 }
 

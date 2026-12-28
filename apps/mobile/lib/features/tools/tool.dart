@@ -4,6 +4,12 @@ import 'package:flutter/material.dart';
 /// implemented, so nothing in the app is a placeholder.
 enum Tool {
   trim('Trim', 'Set the start and end', Icons.content_cut, 'Video'),
+  cut(
+    'Cut a part',
+    'Remove something in the middle',
+    Icons.playlist_remove,
+    'Video',
+  ),
   merge('Merge', 'Join and reorder clips', Icons.playlist_add, 'Video'),
   transitions('Transitions', 'Blend clips together', Icons.compare, 'Video'),
   crop('Crop', 'Change the shape or cut edges', Icons.crop, 'Video'),

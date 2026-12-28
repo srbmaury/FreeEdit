@@ -171,6 +171,94 @@ class Crop {
   }
 }
 
+const int kMaxLevelFadeUs = 250000;
+
+/// A part of a recording that is louder or quieter than the rest of its clip.
+/// Times are the recording's, so it stays in place when the clip is cut.
+class Level {
+  const Level({
+    required this.startUs,
+    required this.endUs,
+    required this.volume,
+    this.fadeUs = 50000,
+  });
+
+  final int startUs, endUs;
+
+  /// Multiplies the clip's volume.
+  final double volume;
+
+  /// How long the volume takes to change at either end.
+  final int fadeUs;
+
+  Level copyWith({int? startUs, int? endUs, double? volume, int? fadeUs}) =>
+      Level(
+        startUs: startUs ?? this.startUs,
+        endUs: endUs ?? this.endUs,
+        volume: volume ?? this.volume,
+        fadeUs: fadeUs ?? this.fadeUs,
+      );
+
+  Map<String, Object?> toJson() => {
+    'startUs': startUs,
+    'endUs': endUs,
+    'volume': volume,
+    'fadeUs': fadeUs,
+  };
+
+  factory Level.fromJson(Map<String, Object?> j) {
+    final start = _int(j['startUs'], 'volume start');
+    return Level(
+      startUs: start,
+      endUs: _int(j['endUs'], 'volume end', min: start + 1),
+      volume: _num(j['volume'], 'volume', 0, 2),
+      fadeUs: _int(j['fadeUs'], 'volume fade').clamp(0, kMaxLevelFadeUs),
+    );
+  }
+}
+
+/// Moves and resizes something from the start to the end of its time. The
+/// distance is a fraction of the canvas, and 1 is the size it was given.
+class Motion {
+  const Motion({this.dx = 0, this.dy = 0, this.from = 1, this.to = 1});
+
+  static const none = Motion();
+  static const maxZoom = 3.0;
+
+  final double dx, dy, from, to;
+
+  Motion copyWith({double? dx, double? dy, double? from, double? to}) => Motion(
+    dx: dx ?? this.dx,
+    dy: dy ?? this.dy,
+    from: from ?? this.from,
+    to: to ?? this.to,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is Motion &&
+      other.dx == dx &&
+      other.dy == dy &&
+      other.from == from &&
+      other.to == to;
+  @override
+  int get hashCode => Object.hash(dx, dy, from, to);
+
+  Map<String, Object?> toJson() => {'dx': dx, 'dy': dy, 'from': from, 'to': to};
+
+  /// Missing from things that stay in place.
+  static Motion read(Object? json) {
+    if (json == null) return none;
+    final j = (json as Map).cast<String, Object?>();
+    return Motion(
+      dx: _num(j['dx'], 'move', -1000, 1000),
+      dy: _num(j['dy'], 'move', -1000, 1000),
+      from: _num(j['from'], 'size', 1, maxZoom),
+      to: _num(j['to'], 'size', 1, maxZoom),
+    );
+  }
+}
+
 class Clip {
   const Clip({
     required this.id,
@@ -184,6 +272,7 @@ class Clip {
     this.look = Look.original,
     this.lookIntensity = .5,
     this.crop = Crop.none,
+    this.levels = const [],
   });
 
   final String id;
@@ -200,6 +289,10 @@ class Clip {
   final double lookIntensity;
   final Crop crop;
 
+  /// Parts with another volume, in order and without overlaps. They can lie
+  /// outside the clip after it was cut.
+  final List<Level> levels;
+
   int get sourceSpanUs => outUs - inUs;
   int get durationUs => (sourceSpanUs / speed).round();
 
@@ -214,6 +307,7 @@ class Clip {
     Look? look,
     double? lookIntensity,
     Crop? crop,
+    List<Level>? levels,
   }) => Clip(
     id: id ?? this.id,
     sourceId: sourceId,
@@ -226,6 +320,7 @@ class Clip {
     look: look ?? this.look,
     lookIntensity: lookIntensity ?? this.lookIntensity,
     crop: crop ?? this.crop,
+    levels: levels ?? this.levels,
   );
 
   Map<String, Object?> toJson() => {
@@ -240,6 +335,7 @@ class Clip {
     'look': look.name,
     'lookIntensity': lookIntensity,
     if (crop != Crop.none) 'crop': crop.toJson(),
+    if (levels.isNotEmpty) 'levels': [for (final l in levels) l.toJson()],
   };
 
   factory Clip.fromJson(Map<String, Object?> j) {
@@ -258,10 +354,33 @@ class Clip {
       crop: j['crop'] == null
           ? Crop.none
           : Crop.fromJson((j['crop'] as Map).cast<String, Object?>()),
+      levels: [
+        for (final l in (j['levels'] ?? const []) as List)
+          Level.fromJson((l as Map).cast<String, Object?>()),
+      ],
     );
     if (clip.outUs <= clip.inUs) throw const FormatException('Empty clip');
     return clip;
   }
+}
+
+enum TextFont {
+  sans('Plain'),
+  serif('Serif'),
+  mono('Typewriter');
+
+  const TextFont(this.label);
+  final String label;
+}
+
+/// What is behind a text.
+enum TextBox {
+  none('None'),
+  dark('Dark'),
+  light('Light');
+
+  const TextBox(this.label);
+  final String label;
 }
 
 class TextItem {
@@ -274,8 +393,10 @@ class TextItem {
     this.y = .85,
     this.size = .07,
     this.color = 0xFFFFFFFF,
-    this.background = true,
+    this.box = TextBox.dark,
     this.bold = true,
+    this.font = TextFont.sans,
+    this.motion = Motion.none,
     this.isCaption = false,
   });
 
@@ -287,8 +408,10 @@ class TextItem {
   final double y;
   final double size;
   final int color;
-  final bool background;
+  final TextBox box;
   final bool bold;
+  final TextFont font;
+  final Motion motion;
   final bool isCaption;
 
   TextItem copyWith({
@@ -299,10 +422,13 @@ class TextItem {
     double? y,
     double? size,
     int? color,
-    bool? background,
+    TextBox? box,
     bool? bold,
+    TextFont? font,
+    Motion? motion,
+    String? id,
   }) => TextItem(
-    id: id,
+    id: id ?? this.id,
     text: text ?? this.text,
     startUs: startUs ?? this.startUs,
     endUs: endUs ?? this.endUs,
@@ -310,9 +436,20 @@ class TextItem {
     y: y ?? this.y,
     size: size ?? this.size,
     color: color ?? this.color,
-    background: background ?? this.background,
+    box: box ?? this.box,
     bold: bold ?? this.bold,
+    font: font ?? this.font,
+    motion: motion ?? this.motion,
     isCaption: isCaption,
+  );
+
+  /// The same words, times and place with the look of [other].
+  TextItem styled(TextItem other) => copyWith(
+    size: other.size,
+    color: other.color,
+    box: other.box,
+    bold: other.bold,
+    font: other.font,
   );
 
   Map<String, Object?> toJson() => {
@@ -324,8 +461,12 @@ class TextItem {
     'y': y,
     'size': size,
     'color': color,
-    'background': background,
+    // Earlier versions only knew whether there was a dark box.
+    'background': box != TextBox.none,
+    if (box == TextBox.light) 'box': box.name,
     'bold': bold,
+    if (font != TextFont.sans) 'font': font.name,
+    if (motion != Motion.none) 'motion': motion.toJson(),
     'isCaption': isCaption,
   };
 
@@ -339,8 +480,14 @@ class TextItem {
       y: _num(j['y'], 'text y', 0, 1),
       size: _num(j['size'], 'text size', .01, .5),
       color: _int(j['color'], 'text color'),
-      background: j['background'] == true,
+      box: j['box'] != null
+          ? _enum(TextBox.values, j['box'])
+          : j['background'] == true
+          ? TextBox.dark
+          : TextBox.none,
       bold: j['bold'] == true,
+      font: _enum(TextFont.values, j['font'] ?? 'sans'),
+      motion: Motion.read(j['motion']),
       isCaption: j['isCaption'] == true,
     );
     if (item.endUs <= item.startUs) throw const FormatException('Empty text');
@@ -385,6 +532,10 @@ enum MarkMotion {
 }
 
 const int kMotionEaseUs = 350000;
+const int kMaxEaseUs = 1500000;
+
+/// How dark a spotlight makes what is around it, unless changed.
+const double kSpotlightDim = .55;
 const int kMaxStrokes = 100;
 const int kMaxStrokePoints = 2000;
 
@@ -395,6 +546,22 @@ class Stroke {
   final List<double> points;
   final double width;
   final int color;
+
+  /// Whether it ends about where it began, so that it can be filled.
+  bool get closed {
+    if (points.length < 6) return false;
+    double left = points[0], right = left, top = points[1], bottom = top;
+    for (var i = 2; i < points.length; i += 2) {
+      left = math.min(left, points[i]);
+      right = math.max(right, points[i]);
+      top = math.min(top, points[i + 1]);
+      bottom = math.max(bottom, points[i + 1]);
+    }
+    if (right <= left || bottom <= top) return false;
+    final x = (points[points.length - 2] - points[0]) / (right - left);
+    final y = (points[points.length - 1] - points[1]) / (bottom - top);
+    return x * x + y * y <= .04;
+  }
 
   static double _short(double v) => (v * 10000).roundToDouble() / 10000;
 
@@ -444,7 +611,14 @@ class Mark {
     this.motion = MarkMotion.none,
     this.moveX = 0,
     this.moveY = 0,
-  });
+    this.zoomFrom = 1,
+    this.zoomTo = 1,
+    this.easeUs = kMotionEaseUs,
+    this.rotation = 0,
+    this.fill,
+    this.fillUri = '',
+    double? opacity,
+  }) : opacity = opacity ?? (kind == MarkKind.spotlight ? kSpotlightDim : 1);
 
   final String id;
   final MarkKind kind;
@@ -459,6 +633,18 @@ class Mark {
   final String text;
   final String icon;
 
+  /// From .1 to 1. For a spotlight, how dark it makes what is around it.
+  final double opacity;
+
+  /// Clockwise around its centre, in degrees.
+  final double rotation;
+
+  /// The color inside a box, a circle or the closed lines of a drawing.
+  final int? fill;
+
+  /// The app's own copy of a picture to fill it with instead of [fill].
+  final String fillUri;
+
   /// The app's own copy of a picture.
   final String uri;
   final List<Stroke> strokes;
@@ -467,7 +653,20 @@ class Mark {
   /// How far it has moved at the end, for [MarkMotion.move].
   final double moveX, moveY;
 
+  /// Its size at the start and the end, for [MarkMotion.move].
+  final double zoomFrom, zoomTo;
+
+  /// How long it takes to appear and disappear, for fading and sliding.
+  final int easeUs;
+
+  bool get canFill => switch (kind) {
+    MarkKind.box || MarkKind.circle => true,
+    MarkKind.drawing => strokes.any((s) => s.closed),
+    _ => false,
+  };
+
   Mark copyWith({
+    String? id,
     MarkKind? kind,
     int? startUs,
     int? endUs,
@@ -485,8 +684,15 @@ class Mark {
     MarkMotion? motion,
     double? moveX,
     double? moveY,
+    double? zoomFrom,
+    double? zoomTo,
+    int? easeUs,
+    double? opacity,
+    double? rotation,
+    int? Function()? fill,
+    String? fillUri,
   }) => Mark(
-    id: id,
+    id: id ?? this.id,
     kind: kind ?? this.kind,
     startUs: startUs ?? this.startUs,
     endUs: endUs ?? this.endUs,
@@ -504,7 +710,46 @@ class Mark {
     motion: motion ?? this.motion,
     moveX: moveX ?? this.moveX,
     moveY: moveY ?? this.moveY,
+    zoomFrom: zoomFrom ?? this.zoomFrom,
+    zoomTo: zoomTo ?? this.zoomTo,
+    easeUs: easeUs ?? this.easeUs,
+    // The dark around a spotlight is not a shape's opacity.
+    opacity:
+        opacity ??
+        ((kind == MarkKind.spotlight) == (this.kind == MarkKind.spotlight) ||
+                kind == null
+            ? this.opacity
+            : null),
+    rotation: rotation ?? this.rotation,
+    fill: fill == null ? this.fill : fill(),
+    fillUri: fillUri ?? this.fillUri,
   );
+
+  /// The same thing at the same place and time with the look of [other].
+  Mark styled(Mark other) {
+    if (kind.hides) return other.kind.hides ? copyWith(kind: other.kind) : this;
+    if (other.kind.hides) return this;
+    final spotlight = kind == MarkKind.spotlight;
+    final alike = spotlight == (other.kind == MarkKind.spotlight);
+    return copyWith(
+      color: other.color,
+      opacity: alike ? other.opacity : null,
+      rotation: spotlight ? null : other.rotation,
+      motion: spotlight && other.motion != MarkMotion.none
+          ? MarkMotion.fade
+          : other.motion,
+      moveX: other.moveX,
+      moveY: other.moveY,
+      zoomFrom: other.zoomFrom,
+      zoomTo: other.zoomTo,
+      easeUs: other.easeUs,
+      fill: () => other.fill,
+      fillUri: other.fillUri,
+      strokes: [
+        for (final s in strokes) Stroke(s.points, s.width, other.color),
+      ],
+    );
+  }
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -525,6 +770,13 @@ class Mark {
     if (motion != MarkMotion.none) 'motion': motion.name,
     if (moveX != 0) 'moveX': moveX,
     if (moveY != 0) 'moveY': moveY,
+    if (zoomFrom != 1) 'zoomFrom': zoomFrom,
+    if (zoomTo != 1) 'zoomTo': zoomTo,
+    if (easeUs != kMotionEaseUs) 'easeUs': easeUs,
+    if (kind == MarkKind.spotlight || opacity != 1) 'opacity': opacity,
+    if (rotation != 0) 'rotation': rotation,
+    if (fill != null) 'fill': fill,
+    if (fillUri.isNotEmpty) 'fillUri': fillUri,
   };
 
   factory Mark.fromJson(Map<String, Object?> j) {
@@ -552,6 +804,18 @@ class Mark {
           : _enum(MarkMotion.values, j['motion']),
       moveX: _num(j['moveX'] ?? 0, 'move', -1000, 1000),
       moveY: _num(j['moveY'] ?? 0, 'move', -1000, 1000),
+      zoomFrom: _num(j['zoomFrom'] ?? 1, 'size', 1, Motion.maxZoom),
+      zoomTo: _num(j['zoomTo'] ?? 1, 'size', 1, Motion.maxZoom),
+      easeUs: _int(
+        j['easeUs'] ?? kMotionEaseUs,
+        'transition',
+      ).clamp(0, kMaxEaseUs),
+      opacity: j['opacity'] == null
+          ? null
+          : _num(j['opacity'], 'opacity', 0, 1),
+      rotation: _num(j['rotation'] ?? 0, 'rotation', -180, 180),
+      fill: j['fill'] == null ? null : _int(j['fill'], 'fill'),
+      fillUri: (j['fillUri'] ?? '') as String,
     );
     if (mark.endUs <= mark.startUs) throw const FormatException('Empty mark');
     return mark;
@@ -574,11 +838,15 @@ class Zoom {
     this.scale = 1.5,
     this.x = .5,
     this.y = .5,
+    this.easeUs = kZoomEaseUs,
   });
 
   final String id;
   final int startUs, endUs;
   final double scale, x, y;
+
+  /// How long it takes to move closer and back.
+  final int easeUs;
 
   /// Keeps the shown part inside the picture.
   Zoom copyWith({
@@ -587,11 +855,14 @@ class Zoom {
     double? scale,
     double? x,
     double? y,
+    int? easeUs,
+    String? id,
   }) {
     final k = (scale ?? this.scale).clamp(kMinZoom, kMaxZoom).toDouble();
     final half = .5 / k;
     return Zoom(
-      id: id,
+      id: id ?? this.id,
+      easeUs: easeUs ?? this.easeUs,
       startUs: startUs ?? this.startUs,
       endUs: endUs ?? this.endUs,
       scale: k,
@@ -607,6 +878,7 @@ class Zoom {
     'scale': scale,
     'x': x,
     'y': y,
+    if (easeUs != kZoomEaseUs) 'easeUs': easeUs,
   };
 
   factory Zoom.fromJson(Map<String, Object?> j) {
@@ -617,6 +889,10 @@ class Zoom {
       scale: _num(j['scale'], 'zoom', 1, kMaxZoom),
       x: _num(j['x'], 'zoom x', 0, 1),
       y: _num(j['y'], 'zoom y', 0, 1),
+      easeUs: _int(
+        j['easeUs'] ?? kZoomEaseUs,
+        'zoom length',
+      ).clamp(0, kMaxEaseUs),
     );
     if (zoom.endUs <= zoom.startUs) throw const FormatException('Empty zoom');
     return zoom;
@@ -645,6 +921,7 @@ class Presenter {
     this.effect = PresenterEffect.original,
     this.volume = 1,
     this.muteMain = false,
+    this.motion = Motion.none,
   });
 
   static const minSize = .08, maxVolume = 2.0;
@@ -662,6 +939,7 @@ class Presenter {
   final PresenterEffect effect;
   final double volume;
   final bool muteMain;
+  final Motion motion;
 
   Presenter copyWith({
     int? startUs,
@@ -676,6 +954,7 @@ class Presenter {
     PresenterEffect? effect,
     double? volume,
     bool? muteMain,
+    Motion? motion,
   }) {
     final nw = (w ?? this.w).clamp(minSize, 1.0).toDouble();
     final nh = (h ?? this.h).clamp(minSize, 1.0).toDouble();
@@ -693,6 +972,7 @@ class Presenter {
       effect: effect ?? this.effect,
       volume: volume ?? this.volume,
       muteMain: muteMain ?? this.muteMain,
+      motion: motion ?? this.motion,
     );
   }
 
@@ -710,6 +990,7 @@ class Presenter {
     'effect': effect.name,
     'volume': volume,
     'muteMain': muteMain,
+    if (motion != Motion.none) 'motion': motion.toJson(),
   };
 
   factory Presenter.fromJson(Map<String, Object?> j) {
@@ -730,11 +1011,20 @@ class Presenter {
       effect: _enum(PresenterEffect.values, j['effect']),
       volume: _num(j['volume'], 'presenter volume', 0, maxVolume),
       muteMain: j['muteMain'] == true,
+      motion: Motion.read(j['motion']),
     );
   }
 }
 
 enum BackgroundMode { blur, color, image }
+
+/// Pictures that come with the app. Files of theirs are never copied.
+const kStudioUri = 'freeedit-asset:studio';
+const kBuiltInPictures = {
+  kStudioUri: 'Soft studio',
+  'freeedit-asset:twilight': 'Twilight',
+  'freeedit-asset:forest': 'Forest',
+};
 
 /// Replaces what is behind the people in the picture.
 class Background {
@@ -743,6 +1033,7 @@ class Background {
     this.blur = .015,
     this.color = 0xFFE5E7EB,
     this.uri = '',
+    this.area,
   });
 
   static const minBlur = .004, maxBlur = .037;
@@ -753,19 +1044,28 @@ class Background {
   final double blur;
   final int color;
 
-  /// The app's own copy of a picture, for [BackgroundMode.image].
+  /// The app's own copy of a picture or one of [kBuiltInPictures], for
+  /// [BackgroundMode.image].
   final String uri;
+
+  /// The part of the canvas with the camera's picture, or null for all of it.
+  /// Nothing outside it changes.
+  final Crop? area;
+
+  bool get ownsPicture => uri.isNotEmpty && !kBuiltInPictures.containsKey(uri);
 
   Background copyWith({
     BackgroundMode? mode,
     double? blur,
     int? color,
     String? uri,
+    Crop? Function()? area,
   }) => Background(
     mode: mode ?? this.mode,
     blur: blur ?? this.blur,
     color: color ?? this.color,
     uri: uri ?? this.uri,
+    area: area == null ? this.area : area(),
   );
 
   Map<String, Object?> toJson() => {
@@ -773,6 +1073,7 @@ class Background {
     'blur': blur,
     'color': color,
     'uri': uri,
+    if (area != null) 'area': area!.toJson(),
   };
 
   factory Background.fromJson(Map<String, Object?> j) {
@@ -785,6 +1086,9 @@ class Background {
       blur: _num(j['blur'], 'background blur', minBlur, maxBlur),
       color: _int(j['color'], 'background color'),
       uri: uri,
+      area: j['area'] == null
+          ? null
+          : Crop.fromJson((j['area'] as Map).cast<String, Object?>()),
     );
   }
 }
@@ -1067,8 +1371,10 @@ class EditDoc {
     for (final n in narrations) n.uri,
     for (final m in marks)
       if (m.kind == MarkKind.image) m.uri,
+    for (final m in marks)
+      if (m.fillUri.isNotEmpty) m.fillUri,
     if (backdrop case Backdrop(:final uri) when uri.isNotEmpty) uri,
-    if (background case Background(:final uri) when uri.isNotEmpty) uri,
+    if (background case final b? when b.ownsPicture) b.uri,
   };
 
   /// The same edit with its files somewhere else.
@@ -1077,14 +1383,17 @@ class EditDoc {
     narrations: [for (final n in narrations) n.copyWith(uri: to(n.uri))],
     marks: [
       for (final m in marks)
-        m.kind == MarkKind.image ? m.copyWith(uri: to(m.uri)) : m,
+        m.copyWith(
+          uri: m.kind == MarkKind.image ? to(m.uri) : null,
+          fillUri: m.fillUri.isEmpty ? null : to(m.fillUri),
+        ),
     ],
     backdrop: () => switch (backdrop) {
       final b? when b.uri.isNotEmpty => b.copyWith(uri: to(b.uri)),
       final b => b,
     },
     background: () => switch (background) {
-      final b? when b.uri.isNotEmpty => b.copyWith(uri: to(b.uri)),
+      final b? when b.ownsPicture => b.copyWith(uri: to(b.uri)),
       final b => b,
     },
   );

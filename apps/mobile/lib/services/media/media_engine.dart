@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../../data/project_repository.dart';
 import '../../domain/icons.dart';
+import '../../domain/levels.dart';
 import '../../domain/project.dart';
 import 'media_api.g.dart';
 
@@ -77,7 +78,7 @@ class MediaEngine implements MediaEvents {
     return .299 * r + .587 * g + .114 * b > 160 ? 0xFF171717 : 0xFFFFFFFF;
   }
 
-  static int _ease(Zoom z) => math.min(kZoomEaseUs, (z.endUs - z.startUs) ~/ 2);
+  static int _ease(Zoom z) => math.min(z.easeUs, (z.endUs - z.startUs) ~/ 2);
 
   static EditPlan plan(EditDoc doc, {int shortSide = 1080}) {
     final canvas = doc.canvasFor(shortSide);
@@ -102,6 +103,7 @@ class MediaEngine implements MediaEvents {
             fadeUs: c.fadeUs,
             hasAudio: doc.source(c).hasAudio,
             volume: doc.presenter?.muteMain == true ? 0 : c.volume,
+            envelope: Float64List.fromList(c.envelope),
             noiseKept: c.noise.kept,
             look: c.look.name,
             lookIntensity: c.lookIntensity,
@@ -134,13 +136,22 @@ class MediaEngine implements MediaEvents {
                   points: Float64List.fromList(s.points),
                   width: s.width,
                   color: s.color,
+                  closed: s.closed,
                 ),
             ],
             fades: m.motion == MarkMotion.fade || m.motion == MarkMotion.slide,
             slideX: m.motion == MarkMotion.slide ? -math.min(.15, m.w * .4) : 0,
             moveX: m.motion == MarkMotion.move ? m.moveX : 0,
             moveY: m.motion == MarkMotion.move ? m.moveY : 0,
-            easeUs: math.min(kMotionEaseUs, (m.endUs - m.startUs) ~/ 2),
+            zoomFrom: m.motion == MarkMotion.move ? m.zoomFrom : 1,
+            zoomTo: m.motion == MarkMotion.move ? m.zoomTo : 1,
+            opacity: m.opacity,
+            rotation: m.kind.hides || m.kind == MarkKind.spotlight
+                ? 0
+                : m.rotation,
+            fill: m.canFill ? m.fill : null,
+            fillUri: m.canFill ? m.fillUri : '',
+            easeUs: math.min(m.easeUs, (m.endUs - m.startUs) ~/ 2),
             startUs: m.startUs,
             endUs: m.endUs,
           ),
@@ -151,6 +162,10 @@ class MediaEngine implements MediaEvents {
           blur: b.blur,
           color: b.color,
           uri: b.uri,
+          areaX: b.area?.x ?? 0,
+          areaY: b.area?.y ?? 0,
+          areaW: b.area?.w ?? 1,
+          areaH: b.area?.h ?? 1,
         ),
         _ => null,
       },
@@ -174,6 +189,10 @@ class MediaEngine implements MediaEvents {
           effect: p.effect.name,
           hasAudio: doc.presenterHeard,
           volume: p.volume,
+          moveX: p.motion.dx,
+          moveY: p.motion.dy,
+          zoomFrom: p.motion.from,
+          zoomTo: p.motion.to,
         ),
         _ => null,
       },
@@ -225,8 +244,13 @@ class MediaEngine implements MediaEvents {
             y: t.y,
             size: t.size,
             color: t.color,
-            background: t.background,
+            box: t.box.name,
             bold: t.bold,
+            font: t.font.name,
+            moveX: t.motion.dx,
+            moveY: t.motion.dy,
+            zoomFrom: t.motion.from,
+            zoomTo: t.motion.to,
           ),
       ],
     );

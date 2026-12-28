@@ -297,7 +297,10 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
   Widget _stage(EditorState state) => Column(
     children: [
       Expanded(
-        child: _Stage(projectId: widget.projectId, moving: _tool == Tool.text),
+        child: _Stage(
+          projectId: widget.projectId,
+          moving: _tool == Tool.text || _tool == Tool.subtitles,
+        ),
       ),
       _Transport(projectId: widget.projectId),
     ],
@@ -357,6 +360,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
     final id = widget.projectId;
     return switch (tool) {
       Tool.trim => TrimPanel(id, onClose: _close),
+      Tool.cut => CutPanel(id, onClose: _close),
       Tool.merge => MergePanel(id, onClose: _close),
       Tool.transitions => TransitionsPanel(id, onClose: _close),
       Tool.crop => CropPanel(id, onClose: _close),
@@ -466,6 +470,7 @@ class _EditorScreenState extends ConsumerState<EditorScreen>
               'Delete',
               state.doc.clips.length > 1 ? _delete : null,
             ),
+            tool(Tool.cut),
             tool(Tool.volume, enabled: audio),
             tool(Tool.noise, enabled: audio, label: 'Noise'),
             tool(Tool.sound, enabled: state.doc.hasAudio, label: 'Fades'),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' hide Clip;
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,6 +11,7 @@ import 'package:freeedit/app/app.dart';
 import 'package:freeedit/app/providers.dart';
 import 'package:freeedit/data/database.dart';
 import 'package:freeedit/data/project_repository.dart';
+import 'package:freeedit/design/widgets.dart';
 import 'package:freeedit/domain/project.dart';
 import 'package:freeedit/features/export/export_screen.dart';
 import 'package:freeedit/features/editor/editor_controller.dart';
@@ -707,7 +709,10 @@ void main() {
     await tester.pumpAndSettle();
     final drawing = (await saved()).marks.single;
     final [pen, marker] = drawing.strokes;
-    expect(pen.points.take(2), [closeTo(.5, .01), closeTo(.5, .01)]);
+    // The box is as large as the lines, and they are where the finger was.
+    expect(drawing.w, lessThan(.6));
+    expect(drawing.x + (pen.points[0] - .5) * drawing.w, closeTo(.5, .01));
+    expect(drawing.y + (pen.points[1] - .5) * drawing.h, closeTo(.5, .01));
     expect(pen.points.length, greaterThan(2));
     expect(marker.width, closeTo(pen.width * 4, 1e-9));
     expect(marker.color >> 24, 0x66);
@@ -722,6 +727,475 @@ void main() {
     await tester.tap(find.text('Apply'));
     await tester.pumpAndSettle();
     expect((await saved()).marks.single.strokes, hasLength(1));
+    await finish(tester);
+  });
+
+  Future<void> tapOn(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await tester.pumpAndSettle();
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  Finder chip(String label) => find.widgetWithText(ChoiceChip, label);
+
+  /// Moves the slider under a label by some pixels.
+  Future<void> slide(WidgetTester tester, String label, double dx) async {
+    final slider = find.descendant(
+      of: find.ancestor(
+        of: find.text(label),
+        matching: find.byType(LabeledSlider),
+      ),
+      matching: find.byType(Slider),
+    );
+    await tester.ensureVisible(slider);
+    await tester.pumpAndSettle();
+    await tester.drag(slider, Offset(dx, 0));
+    await tester.pumpAndSettle();
+  }
+
+  void playhead(int us) => engine.onPreview(
+    PreviewState(
+      positionUs: us,
+      playing: false,
+      buffering: false,
+      ended: false,
+    ),
+  );
+
+  testWidgets('the eraser removes a touched line only', (tester) async {
+    await openTool(tester, 'draw');
+    final board = tester.getRect(find.byType(DrawingBoard));
+    for (final y in [.25, .75]) {
+      await tester.dragFrom(
+        board.topLeft + Offset(board.width * .3, board.height * y),
+        Offset(board.width * .4, 0),
+      );
+      await tester.pumpAndSettle();
+    }
+    await tapOn(tester, chip('Eraser'));
+    await tester.dragFrom(
+      board.center + Offset(0, board.height * .1),
+      Offset(0, board.height * .3),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apply'));
+    await tester.pumpAndSettle();
+    final left = (await saved()).marks.single;
+    expect(left.strokes, hasLength(1));
+    expect(left.y, closeTo(.25, .02));
+    await finish(tester);
+  });
+
+  testWidgets('a box joins a drawing and is filled with it', (tester) async {
+    final id = await seed();
+    await repo.saveDoc(
+      id,
+      (await saved()).copyWith(
+        marks: const [
+          Mark(id: 'b', kind: MarkKind.box, startUs: 0, endUs: 4000000, x: .2),
+          Mark(
+            id: 'd',
+            kind: MarkKind.drawing,
+            startUs: 0,
+            endUs: 3000000,
+            x: .8,
+            strokes: [
+              Stroke([0, 0, 1, 1], .02, 0xFFFFFFFF),
+            ],
+          ),
+        ],
+      ),
+    );
+    await start(tester);
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/editor/$id?tool=draw');
+    await tester.pumpAndSettle();
+    expect(find.text('Fill'), findsNothing);
+    await tapOn(tester, find.text('Box at 00:00'));
+    await tapOn(tester, chip('Color'));
+    await tapOn(tester, find.text('Apply'));
+    final group = (await saved()).marks.single;
+    expect((group.kind, group.strokes.length), (MarkKind.drawing, 2));
+    expect((group.fill, group.endUs), (0xFFFACC15, 4000000));
+    await finish(tester);
+  });
+
+  testWidgets('any color can be chosen', (tester) async {
+    await openTool(tester, 'annotate');
+    await tapOn(tester, chip('Other…'));
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Color code'),
+      '12ab',
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Color code'),
+      '12ab34',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Use color'));
+    await tester.pumpAndSettle();
+    expect(host.plan!.marks.single.color, 0xFF12AB34);
+    expect(tester.widget<ChoiceChip>(chip('Other…')).selected, true);
+    await finish(tester);
+  });
+
+  testWidgets('a ready-made shape is turned, faded and duplicated', (
+    tester,
+  ) async {
+    await openTool(tester, 'annotate');
+    await tapOn(tester, find.widgetWithText(ActionChip, 'Success'));
+    var mark = host.plan!.marks.single;
+    expect((mark.kind, mark.color), ('icon', 0xFF22C55E));
+    await tapOn(tester, find.widgetWithText(ActionChip, 'Step'));
+    expect(host.plan!.marks.single.text, 'Step 1');
+    expect(find.widgetWithText(TextFormField, 'Step 1'), findsOne);
+    await slide(tester, 'Opacity', -120);
+    await slide(tester, 'Rotation', 60);
+    mark = host.plan!.marks.single;
+    expect(mark.opacity, lessThan(1));
+    expect(mark.rotation, greaterThan(0));
+    await tapOn(tester, chip('Move'));
+    await slide(tester, 'Size at the end', 100);
+    expect(host.plan!.marks.single.zoomTo, greaterThan(1));
+    await tapOn(tester, find.text('Duplicate'));
+    await tapOn(tester, find.text('Apply'));
+    final [first, second] = (await saved()).marks;
+    expect(second.id, isNot(first.id));
+    expect((second.text, second.rotation), (first.text, first.rotation));
+    expect(second.x, isNot(first.x));
+    await finish(tester);
+  });
+
+  testWidgets('a text gets a font and a box, and its look is copied', (
+    tester,
+  ) async {
+    final id = await seed();
+    await repo.saveDoc(
+      id,
+      (await saved()).copyWith(
+        texts: const [
+          TextItem(id: 'a', text: 'One', startUs: 0, endUs: 2000000),
+          TextItem(id: 'b', text: 'Two', startUs: 3000000, endUs: 6000000),
+        ],
+      ),
+    );
+    await start(tester);
+    await tester.tap(find.text('Trip'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('One'));
+    await tester.pumpAndSettle();
+    await tapOn(tester, chip('Typewriter'));
+    await tapOn(tester, chip('Light'));
+    var text = host.plan!.texts.first;
+    expect((text.font, text.box), ('mono', 'light'));
+    expect(text.color, 0xFF171717, reason: 'white can’t be read on white');
+    await tapOn(tester, find.text('Move or grow over time'));
+    expect(host.plan!.texts.first.zoomTo, greaterThan(1));
+    await tapOn(tester, find.text('Copy style'));
+    await tapOn(tester, find.text('Apply'));
+    // Its message would cover what is tapped next.
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    playhead(3000000);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Two'));
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Paste style'));
+    await tapOn(tester, find.text('Duplicate'));
+    await tapOn(tester, find.text('Apply'));
+    final texts = (await saved()).texts;
+    expect(texts.map((t) => t.text), ['One', 'Two', 'Two']);
+    expect(texts.map((t) => t.font), everyElement(TextFont.mono));
+    await finish(tester);
+  });
+
+  testWidgets('all captions change their look together', (tester) async {
+    final id = await seed();
+    await repo.saveDoc(
+      id,
+      (await saved()).copyWith(
+        texts: [
+          for (final (i, w) in ['One', 'Two'].indexed)
+            TextItem(
+              id: w,
+              text: w,
+              startUs: i * 3000000,
+              endUs: i * 3000000 + 2000000,
+              y: .9,
+              isCaption: true,
+            ),
+        ],
+      ),
+    );
+    await start(tester);
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/editor/$id?tool=subtitles');
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Look of all captions'));
+    await tapOn(tester, chip('Top'));
+    await tapOn(tester, chip('Yellow'));
+    await tapOn(tester, find.text('Done'));
+    await tapOn(tester, find.text('Apply'));
+    final captions = (await saved()).texts;
+    expect(captions.map((c) => (c.text, c.y, c.color)), [
+      ('One', .12, 0xFFFACC15),
+      ('Two', .12, 0xFFFACC15),
+    ]);
+    await finish(tester);
+  });
+
+  testWidgets('screen readers can change a slider', (tester) async {
+    final handle = tester.ensureSemantics();
+    var value = 50.0, ended = 0.0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (_, set) => LabeledSlider(
+              label: 'Size',
+              value: value,
+              min: 0,
+              max: 100,
+              divisions: 10,
+              format: (v) => '${v.round()}%',
+              onChanged: (v) => set(() => value = v),
+              onChangeEnd: (v) => ended = v,
+            ),
+          ),
+        ),
+      ),
+    );
+    final slider = find.semantics.byAction(SemanticsAction.increase);
+    expect(
+      slider,
+      isSemantics(
+        label: 'Size',
+        value: '50%',
+        increasedValue: '60%',
+        decreasedValue: '40%',
+        isSlider: true,
+      ),
+    );
+    tester.semantics.increase(slider);
+    await tester.pump();
+    expect((value, ended), (60, 60));
+    handle.dispose();
+  });
+
+  group('on the timeline', () {
+    Future<void> open(WidgetTester tester, EditDoc Function(EditDoc) f) async {
+      final id = await seed();
+      await repo.saveDoc(id, f(await saved()));
+      await start(tester);
+      await tester.tap(find.text('Trip'));
+      await tester.pumpAndSettle();
+    }
+
+    const text = TextItem(id: 'a', text: 'One', startUs: 0, endUs: 2000000);
+
+    // 48 pixels are a second.
+    testWidgets('a held text is moved', (tester) async {
+      await open(tester, (d) => d.copyWith(texts: const [text]));
+      final hold = await tester.startGesture(
+        tester.getCenter(find.text('One')),
+      );
+      await tester.pump(const Duration(milliseconds: 700));
+      await hold.moveBy(const Offset(72, 0));
+      await tester.pump();
+      expect((await saved()).texts.single.startUs, 0, reason: 'still held');
+      await hold.up();
+      await tester.pumpAndSettle();
+      final moved = (await saved()).texts.single;
+      expect(moved.startUs, closeTo(1500000, 30000));
+      expect(moved.endUs - moved.startUs, 2000000);
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect((await saved()).texts.single.startUs, 0);
+      await finish(tester);
+    });
+
+    testWidgets('things at the same time don’t cover each other', (
+      tester,
+    ) async {
+      await open(
+        tester,
+        (d) => d.copyWith(
+          marks: const [
+            Mark(id: 'a', kind: MarkKind.box, startUs: 0, endUs: 3000000),
+            Mark(id: 'b', kind: MarkKind.arrow, startUs: 0, endUs: 4000000),
+            Mark(
+              id: 'c',
+              kind: MarkKind.icon,
+              startUs: 3000000,
+              endUs: 5000000,
+            ),
+          ],
+        ),
+      );
+      double top(String label) => tester.getTopLeft(find.text(label)).dy;
+      expect(top('Arrow'), greaterThan(top('Box')));
+      expect(top('Icon'), top('Box'));
+      await tester.tap(find.text('Arrow'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Close Annotate'), findsOne);
+      await finish(tester);
+    });
+
+    testWidgets('an edge is dragged and sticks to the playhead', (
+      tester,
+    ) async {
+      await open(tester, (d) => d.copyWith(texts: const [text]));
+      playhead(1000000);
+      await tester.pumpAndSettle();
+      final box = tester.getRect(
+        find
+            .ancestor(of: find.text('One'), matching: find.byType(Material))
+            .first,
+      );
+      final drag = await tester.startGesture(
+        box.centerRight - const Offset(6, 0),
+      );
+      for (var i = 0; i < 9; i++) {
+        await drag.moveBy(const Offset(-5, 0));
+        await tester.pump();
+      }
+      await drag.up();
+      await tester.pumpAndSettle();
+      final cut = (await saved()).texts.single;
+      expect((cut.startUs, cut.endUs), (0, 1000000));
+      await finish(tester);
+    });
+
+    testWidgets('a zoom stops at the next one', (tester) async {
+      await open(
+        tester,
+        (d) => d.copyWith(
+          zooms: const [
+            Zoom(id: 'a', startUs: 0, endUs: 2000000),
+            Zoom(id: 'b', startUs: 3000000, endUs: 4000000, scale: 2),
+          ],
+        ),
+      );
+      final hold = await tester.startGesture(
+        tester.getCenter(find.text('Zoom 1.5×')),
+      );
+      await tester.pump(const Duration(milliseconds: 700));
+      await hold.moveBy(const Offset(150, 0));
+      await hold.up();
+      await tester.pumpAndSettle();
+      final zoom = (await saved()).zooms.first;
+      expect((zoom.id, zoom.startUs, zoom.endUs), ('a', 1000000, 3000000));
+      await finish(tester);
+    });
+  });
+
+  testWidgets('a zoom is copied to the time after it', (tester) async {
+    await openTool(tester, 'zoom');
+    await slide(tester, 'Time to move closer and back', 200);
+    await tapOn(tester, find.text('Duplicate'));
+    await tapOn(tester, find.text('Apply'));
+    final [a, b] = (await saved()).zooms;
+    expect((b.startUs, b.endUs), (a.endUs, a.endUs * 2));
+    expect(a.easeUs, greaterThan(kZoomEaseUs));
+    expect(b.easeUs, a.easeUs);
+    await finish(tester);
+  });
+
+  testWidgets('a part of a clip is sped up', (tester) async {
+    await openTool(tester, 'speed');
+    playhead(3000000);
+    await tapOn(tester, chip('A part of it'));
+    await tapOn(tester, chip('2×'));
+    expect(host.plan!.clips.map((c) => c.speed), [1, 2, 1]);
+    expect(
+      find.text('This part is too short to change its speed.'),
+      findsNothing,
+    );
+    await tapOn(tester, find.text('Apply'));
+    expect((await saved()).clips.map((c) => (c.inUs, c.outUs)), [
+      (0, 3000000),
+      (3000000, 5000000),
+      (5000000, 10000000),
+    ]);
+    await finish(tester);
+  });
+
+  testWidgets('a part of a clip is muted, and that is removed again', (
+    tester,
+  ) async {
+    await openTool(tester, 'volume');
+    playhead(3000000);
+    await tapOn(tester, chip('A part of it'));
+    await tapOn(tester, find.text('Mute'));
+    expect(host.plan!.clips.single.envelope, isNotEmpty);
+    await tapOn(tester, find.text('Apply'));
+    final level = (await saved()).clips.single.levels.single;
+    expect((level.startUs, level.endUs, level.volume), (3000000, 5000000, 0));
+    await tapOn(tester, find.text('Volume'));
+    expect(find.text('00:03.0 – 00:05.0 · Muted'), findsOne);
+    await tapOn(tester, find.byTooltip('Remove this change'));
+    await tapOn(tester, find.text('Apply'));
+    expect((await saved()).clips.single.levels, isEmpty);
+    await finish(tester);
+  });
+
+  testWidgets('a part is cut out after listening to the result', (
+    tester,
+  ) async {
+    await openTool(tester, 'trim');
+    playhead(4000000);
+    await tester.tap(find.byTooltip('Close Trim'));
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Cut a part'));
+    expect(find.text('Cut 00:02.0'), findsOne);
+    await tapOn(tester, chip('Result'));
+    expect(host.plan!.clips, hasLength(2));
+    await tapOn(tester, chip('Choose the part'));
+    expect(host.plan!.clips, hasLength(1));
+    await tapOn(tester, find.text('Cut 00:02.0'));
+    expect((await saved()).clips.map((c) => (c.inUs, c.outUs)), [
+      (0, 4000000),
+      (6000000, 10000000),
+    ]);
+    await finish(tester);
+  });
+
+  testWidgets('only the camera’s part of the background changes', (
+    tester,
+  ) async {
+    await openTool(tester, 'background');
+    await tapOn(tester, chip('Picture'));
+    await tapOn(tester, chip('Forest'));
+    await tapOn(tester, chip('In one part'));
+    final area = host.plan!.background!;
+    expect(area.uri, 'freeedit-asset:forest');
+    expect(area.areaX + area.areaW, closeTo(1, 1e-9));
+    await tester.dragFrom(
+      tester.getCenter(find.byType(MarkOutline)),
+      const Offset(-4000, -4000),
+    );
+    await tester.pumpAndSettle();
+    await tapOn(tester, find.text('Apply'));
+    final saved_ = (await saved()).background!.area!;
+    expect((saved_.x, saved_.y), (0, 0));
+    await finish(tester);
+  });
+
+  testWidgets('pauses are cut from every clip', (tester) async {
+    final id = await seed();
+    await repo.saveDoc(id, (await saved()).splitAt(5000000));
+    await start(tester);
+    GoRouter.of(tester.element(find.byType(Scaffold).first))
+        .go('/editor/$id?tool=silence');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('found ·'), findsOne);
+    final all = tester.widget<Text>(find.textContaining('found ·')).data!;
+    await tapOn(tester, chip('Careful'));
+    final careful = tester.widget<Text>(find.textContaining('found ·')).data!;
+    expect(careful, isNot(all));
+    expect(chip('All 2 clips'), findsOne);
     await finish(tester);
   });
 
@@ -1353,6 +1827,7 @@ void main() {
     host.status = ExportStatus(
       projectId: id,
       audioOnly: false,
+      wav: false,
       event: ExportEvent(jobId: 'j', phase: ExportPhase.encoding, progress: .4),
     );
     await start(tester);

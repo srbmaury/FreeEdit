@@ -29,22 +29,28 @@ class ExportOptions {
     this.fps = 30,
     this.quality = Quality.standard,
     this.audioOnly = false,
+    this.wav = false,
   });
   final int shortSide;
   final int fps;
   final Quality quality;
   final bool audioOnly;
 
+  /// Saves sound as it is, for [audioOnly].
+  final bool wav;
+
   ExportOptions copyWith({
     int? shortSide,
     int? fps,
     Quality? quality,
     bool? audioOnly,
+    bool? wav,
   }) => ExportOptions(
     shortSide: shortSide ?? this.shortSide,
     fps: fps ?? this.fps,
     quality: quality ?? this.quality,
     audioOnly: audioOnly ?? this.audioOnly,
+    wav: wav ?? this.wav,
   );
 
   int videoBitrate(EditDoc doc) {
@@ -58,7 +64,12 @@ class ExportOptions {
 
   /// The encoder aims for this size; the real file can differ.
   int estimatedBytes(EditDoc doc) =>
-      (videoBitrate(doc) + (doc.hasAudio ? 128000 : 0)) ~/
+      (videoBitrate(doc) +
+          (!doc.hasAudio
+              ? 0
+              : audioOnly && wav
+              ? 1536000
+              : 128000)) ~/
       8 *
       doc.durationUs ~/
       1000000;
@@ -70,14 +81,19 @@ class ExportJob {
     required this.projectId,
     required this.jobId,
     required this.audioOnly,
+    this.wav = false,
     required this.event,
   });
   final String projectId;
   final String jobId;
-  final bool audioOnly;
+  final bool audioOnly, wav;
   final ExportEvent event;
 
-  String get mimeType => audioOnly ? 'audio/mp4' : 'video/mp4';
+  String get mimeType => wav
+      ? 'audio/x-wav'
+      : audioOnly
+      ? 'audio/mp4'
+      : 'video/mp4';
   bool get active =>
       event.phase == ExportPhase.encoding || event.phase == ExportPhase.saving;
 }
@@ -99,6 +115,7 @@ class ExportController extends Notifier<ExportJob?> {
       projectId: status.projectId,
       jobId: status.event.jobId,
       audioOnly: status.audioOnly,
+      wav: status.wav,
       event: status.event,
     );
     return status.projectId;
@@ -108,10 +125,12 @@ class ExportController extends Notifier<ExportJob?> {
     if (state?.active ?? false) return;
     final doc = project.doc;
     final id = ProjectRepository.newId();
+    final wav = options.audioOnly && options.wav;
     state = ExportJob(
       projectId: project.id,
       jobId: id,
       audioOnly: options.audioOnly,
+      wav: wav,
       event: ExportEvent(jobId: id, phase: ExportPhase.encoding),
     );
     ref.read(analyticsProvider).log(AppEvent.exportStarted, {
@@ -130,8 +149,13 @@ class ExportController extends Notifier<ExportJob?> {
               plan: MediaEngine.plan(doc, shortSide: options.shortSide),
               fileName:
                   '${safeFileName(project.name)}'
-                  '${options.audioOnly ? '.m4a' : '.mp4'}',
+                  '${wav
+                      ? '.wav'
+                      : options.audioOnly
+                      ? '.m4a'
+                      : '.mp4'}',
               audioOnly: options.audioOnly,
+              wav: wav,
               maxFps: options.fps,
               videoBitrate: options.videoBitrate(doc),
               expectedDurationUs: doc.durationUs,
@@ -157,6 +181,7 @@ class ExportController extends Notifier<ExportJob?> {
       projectId: job.projectId,
       jobId: job.jobId,
       audioOnly: job.audioOnly,
+      wav: job.wav,
       event: event,
     );
     final log = ref.read(analyticsProvider);

@@ -62,6 +62,7 @@ class PlanClip {
     required this.fadeUs,
     required this.hasAudio,
     required this.volume,
+    required this.envelope,
     this.noiseKept,
     required this.look,
     required this.lookIntensity,
@@ -80,6 +81,11 @@ class PlanClip {
   int fadeUs;
   bool hasAudio;
   double volume;
+
+  /// Times in the clip as it plays, in microseconds, and what the volume is
+  /// multiplied with there, in turn. It changes evenly between them. Empty when
+  /// it never does.
+  Float64List envelope;
 
   /// Share of the background noise to leave in, or null to leave the sound alone.
   double? noiseKept;
@@ -102,8 +108,13 @@ class PlanText {
     required this.y,
     required this.size,
     required this.color,
-    required this.background,
+    required this.box,
     required this.bold,
+    required this.font,
+    required this.moveX,
+    required this.moveY,
+    required this.zoomFrom,
+    required this.zoomTo,
   });
   String text;
   int startUs;
@@ -112,20 +123,35 @@ class PlanText {
   double y;
   double size;
   int color;
-  bool background;
+
+  /// "none", "dark" or "light", for what is behind it.
+  String box;
   bool bold;
+
+  /// "sans", "serif" or "mono".
+  String font;
+
+  /// How far it has moved at the end, in fractions of the canvas, and its size
+  /// at the start and the end.
+  double moveX;
+  double moveY;
+  double zoomFrom;
+  double zoomTo;
 }
 
 /// An area to hide, or a shape drawn on the picture. Sizes are fractions of the
 /// canvas, and [x] and [y] are its centre.
 /// A line through [points], x and y in turn, in fractions of the mark's box.
 class PlanStroke {
-  PlanStroke(this.points, this.width, this.color);
+  PlanStroke(this.points, this.width, this.color, this.closed);
   Float64List points;
 
   /// A fraction of the box's width.
   double width;
   int color;
+
+  /// Whether its inside can be filled.
+  bool closed;
 }
 
 class PlanMark {
@@ -146,6 +172,12 @@ class PlanMark {
     required this.slideX,
     required this.moveX,
     required this.moveY,
+    required this.zoomFrom,
+    required this.zoomTo,
+    required this.opacity,
+    required this.rotation,
+    this.fill,
+    required this.fillUri,
     required this.easeUs,
     required this.startUs,
     required this.endUs,
@@ -176,6 +208,20 @@ class PlanMark {
   /// How far it has moved at the end. All in fractions of the canvas.
   double moveX;
   double moveY;
+
+  /// Its size at the start and the end.
+  double zoomFrom;
+  double zoomTo;
+
+  /// For a spotlight, how dark it makes what is around it.
+  double opacity;
+
+  /// Clockwise around its centre, in degrees.
+  double rotation;
+
+  /// The color or the picture inside a box, a circle or closed lines.
+  int? fill;
+  String fillUri;
   int easeUs;
   int startUs;
   int endUs;
@@ -204,13 +250,30 @@ class PlanZoom {
 
 /// Replaces what is behind people: "blur", "color" or "image".
 class PlanBackground {
-  PlanBackground(this.mode, this.blur, this.color, this.uri);
+  PlanBackground({
+    required this.mode,
+    required this.blur,
+    required this.color,
+    required this.uri,
+    required this.areaX,
+    required this.areaY,
+    required this.areaW,
+    required this.areaH,
+  });
   String mode;
 
   /// A fraction of the picture's short side.
   double blur;
   int color;
+
+  /// A picture, or "freeedit-asset:" with the name of one of the app's own.
   String uri;
+
+  /// The part of the canvas it is for, in fractions of it.
+  double areaX;
+  double areaY;
+  double areaW;
+  double areaH;
 }
 
 /// A second video in a part of the picture, which it fills.
@@ -230,6 +293,10 @@ class PlanPresenter {
     required this.effect,
     required this.hasAudio,
     required this.volume,
+    required this.moveX,
+    required this.moveY,
+    required this.zoomFrom,
+    required this.zoomTo,
   });
   String uri;
   int sourceDurationUs;
@@ -253,6 +320,13 @@ class PlanPresenter {
   String effect;
   bool hasAudio;
   double volume;
+
+  /// How far it has moved at the end, in fractions of the canvas, and its size
+  /// at the start and the end.
+  double moveX;
+  double moveY;
+  double zoomFrom;
+  double zoomTo;
 }
 
 /// Puts the finished picture on a backdrop of [width] by [height].
@@ -372,6 +446,7 @@ class ExportRequest {
     required this.plan,
     required this.fileName,
     required this.audioOnly,
+    required this.wav,
     required this.maxFps,
     required this.videoBitrate,
     required this.expectedDurationUs,
@@ -384,6 +459,9 @@ class ExportRequest {
   EditPlan plan;
   String fileName;
   bool audioOnly;
+
+  /// Whether sound is saved as it is in a WAV file, not compressed.
+  bool wav;
   int maxFps;
   int videoBitrate;
   int expectedDurationUs;
@@ -417,9 +495,10 @@ class ExportEvent {
 }
 
 class ExportStatus {
-  ExportStatus(this.projectId, this.audioOnly, this.event);
+  ExportStatus(this.projectId, this.audioOnly, this.wav, this.event);
   String projectId;
   bool audioOnly;
+  bool wav;
   ExportEvent event;
 }
 

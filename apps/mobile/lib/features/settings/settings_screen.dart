@@ -127,6 +127,17 @@ class SettingsScreen extends ConsumerWidget {
               trailing: const Icon(Icons.chevron_right),
               onTap: () => _open(context, supportLink(kSupportEmail, version)),
             ),
+          for (final (title, url) in const [
+            ('Report a problem', kIssuesUrl),
+            ('Source code', kSourceUrl),
+            ('Terms of use', kTermsUrl),
+          ])
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text(title),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => _open(context, url),
+            ),
           ListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('Open-source licenses'),

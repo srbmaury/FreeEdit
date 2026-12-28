@@ -280,9 +280,85 @@ extension Timeline on EditDoc {
   EditDoc updateAllClips(Clip Function(Clip) change) =>
       withClips([for (final c in clips) change(c)]);
 
+  /// Gives a part of a clip, in original-media time, another speed by cutting
+  /// the clip around it. Pieces too short to be a clip join the part.
+  EditDoc withPartSpeed(int index, int startUs, int endUs, double speed) {
+    final clip = clips[index];
+    var start = startUs.clamp(clip.inUs, clip.outUs);
+    var end = endUs.clamp(clip.inUs, clip.outUs);
+    bool short(int from, int to) =>
+        (to - from) / clip.speed < kMinClipUs || to - from < kMinClipUs;
+    if (short(clip.inUs, start)) start = clip.inUs;
+    if (short(end, clip.outUs)) end = clip.outUs;
+    if ((end - start) / speed < kMinClipUs) {
+      throw const EditException('This part is too short to change its speed.');
+    }
+    final pieces = <Clip>[];
+    void piece(int from, int to, double speed) {
+      if (to <= from) return;
+      pieces.add(
+        clip.copyWith(
+          id: _piece(clip, pieces.length + 1),
+          inUs: from,
+          outUs: to,
+          speed: speed,
+          fadeUs: pieces.isEmpty ? clip.fadeUs : 0,
+        ),
+      );
+    }
+
+    piece(clip.inUs, start, clip.speed);
+    piece(start, end, speed);
+    piece(end, clip.outUs, clip.speed);
+    return _replace(
+      index,
+      pieces.length == 1 ? [clip.copyWith(speed: speed)] : pieces,
+    );
+  }
+
+  /// Cuts out what plays between two times of the project.
+  EditDoc withoutRange(int startUs, int endUs) => removeFromClips({
+    for (var i = 0; i < clips.length; i++)
+      if (startUs < clipStartUs(i) + clips[i].durationUs &&
+          endUs > clipStartUs(i))
+        i: [
+          (
+            start:
+                clips[i].inUs +
+                ((startUs - clipStartUs(i)) * clips[i].speed).round(),
+            end:
+                clips[i].inUs +
+                ((endUs - clipStartUs(i)) * clips[i].speed).round(),
+          ),
+        ],
+  });
+
   /// Removes ranges given in original-media time from one clip.
   EditDoc removeFromClip(int index, List<Range> quiet) {
-    final clip = clips[index];
+    final pieces = _without(clips[index], quiet);
+    if (pieces.isEmpty) {
+      throw const EditException(
+        'That would remove the whole clip. Choose fewer sections.',
+      );
+    }
+    return _replace(index, pieces);
+  }
+
+  /// Removes ranges given in original-media time from several clips.
+  EditDoc removeFromClips(Map<int, List<Range>> ranges) {
+    final next = [
+      for (final (i, c) in clips.indexed)
+        if (ranges[i] case final r? when r.isNotEmpty) ..._without(c, r) else c,
+    ];
+    if (next.isEmpty) {
+      throw const EditException(
+        'That would remove everything. Choose a shorter part.',
+      );
+    }
+    return withClips(next);
+  }
+
+  List<Clip> _without(Clip clip, List<Range> quiet) {
     final pieces = <Clip>[];
     var from = clip.inUs;
     void keep(int a, int b) {
@@ -307,12 +383,7 @@ extension Timeline on EditDoc {
       from = end;
     }
     keep(from, clip.outUs);
-    if (pieces.isEmpty) {
-      throw const EditException(
-        'That would remove the whole clip. Choose fewer sections.',
-      );
-    }
-    return _replace(index, pieces);
+    return pieces;
   }
 
   EditDoc addMedia(List<MediaSource> added, String Function() newId) {

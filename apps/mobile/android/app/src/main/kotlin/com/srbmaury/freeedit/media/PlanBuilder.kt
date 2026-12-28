@@ -59,6 +59,7 @@ object PlanBuilder {
         audioOnly: Boolean = false,
         maxFps: Int? = null,
         preview: Boolean = false,
+        listener: AudioProcessor? = null,
     ): Composition {
         require(plan.clips.isNotEmpty()) { "Nothing to play" }
         val video = plan.hasVideo && !audioOnly
@@ -82,7 +83,7 @@ object PlanBuilder {
         val spoken = if (C.TRACK_TYPE_AUDIO in tracks) narrations(plan) + listOfNotNull(presenterSound(plan)) else emptyList()
         val overlays = if (video) overlays(context, plan, plan.marks.filter { it.kind in MaskEffect.KINDS }) else emptyList()
         return Composition.Builder(sequences + spoken)
-            .setEffects(Effects(emptyList(), overlays))
+            .setEffects(Effects(listOfNotNull(listener), overlays))
             .apply {
                 if (video) setHdrMode(Composition.HDR_MODE_TONE_MAP_HDR_TO_SDR_USING_OPEN_GL)
                 if (video && plan.crossfades && !preview) setVideoCompositorSettings(Blend(plan.clips))
@@ -330,6 +331,7 @@ object PlanBuilder {
             }
             if (audio && plan.levelSpeech) add(LevelProcessor())
             if (audio && clip.volume != 1.0) add(gain(clip.volume.toFloat()))
+            if (audio && clip.envelope.isNotEmpty()) add(GainProcessor(Envelope(clip.envelope)))
             if (audio && plan.crossfades && clip.fadeUs + fadeOutUs > 0) {
                 add(GainProcessor(fades(clip.fadeUs, fadeOutUs, clip.lengthUs)))
             }
@@ -391,6 +393,32 @@ object PlanBuilder {
                 return maxOf(until, samplePosition + 1)
             }
         })
+    }
+
+    /** Follows [points], which hold a time and a volume in turn. */
+    private class Envelope(private val points: DoubleArray) : GainProcessor.GainProvider {
+        private var near = 0
+
+        override fun getGainFactorAtSamplePosition(samplePosition: Long, sampleRate: Int): Float {
+            val us = samplePosition * 1_000_000.0 / sampleRate
+            val last = points.size / 2 - 1
+            if (us < points[near * 2]) near = 0
+            while (near < last && us >= points[near * 2 + 2]) near++
+            val from = points[near * 2 + 1]
+            if (near == last) return from.toFloat()
+            val length = points[near * 2 + 2] - points[near * 2]
+            val to = points[near * 2 + 3]
+            return (from + (to - from) * (us - points[near * 2]) / length).toFloat()
+        }
+
+        override fun isUnityUntil(samplePosition: Long, sampleRate: Int): Long {
+            if (getGainFactorAtSamplePosition(samplePosition, sampleRate) != 1f) return C.TIME_UNSET
+            // Until the next point, if the volume stays the same up to there.
+            val last = near == points.size / 2 - 1
+            if (last) return C.TIME_END_OF_SOURCE
+            val until = (points[near * 2 + 2] * sampleRate / 1_000_000).toLong()
+            return if (points[near * 2 + 3] == 1.0) maxOf(until, samplePosition + 1) else samplePosition + 1
+        }
     }
 
     private fun fades(inUs: Long, outUs: Long, lengthUs: Long) = DefaultGainProvider.Builder(1f).apply {

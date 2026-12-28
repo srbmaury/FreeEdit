@@ -7,9 +7,12 @@ import '../../../app/providers.dart';
 import '../../../design/theme.dart';
 import '../../../design/widgets.dart';
 import '../../../domain/format.dart';
+import '../../../domain/levels.dart';
 import '../../../domain/project.dart';
 import '../../../domain/timeline.dart';
 import '../editor_controller.dart';
+import 'controls.dart';
+import 'marks_panel.dart';
 import 'panel.dart';
 
 abstract class _Panel extends ConsumerStatefulWidget {
@@ -223,29 +226,174 @@ class _TimeFieldState extends State<TimeField> {
   );
 }
 
+/// Lets a tool change a part of a clip instead of all of it. The part is kept
+/// in the time of the recording, which stays the same when the speed changes.
+mixin _Parts<T extends _Panel> on _Editing<T> {
+  late final MarkEdit _edit;
+  bool part = false;
+  int _from = 0, _to = 0;
+  int? _partOf;
+
+  EditDoc get _saved => ref.read(editorProvider(widget.projectId)).doc;
+  int get _index => ref.read(editorProvider(widget.projectId)).selected;
+  Clip get _whole => _saved.clips[_index];
+
+  /// Shows the change to the chosen part.
+  void showPart();
+
+  @override
+  void initState() {
+    super.initState();
+    _edit = ref.read(markEditProvider(widget.projectId));
+  }
+
+  @override
+  void dispose() {
+    final edit = _edit;
+    WidgetsBinding.instance.addPostFrameCallback((_) => edit.showRange(null));
+    super.dispose();
+  }
+
+  int _projectUs(int sourceUs) =>
+      _saved.clipStartUs(_index) +
+      ((sourceUs - _whole.inUs) / _whole.speed).round();
+  int _sourceUs(int projectUs) =>
+      _whole.inUs +
+      ((projectUs - _saved.clipStartUs(_index)) * _whole.speed).round();
+
+  /// When a moment of the recording plays in what is shown now.
+  int _shownUs(int sourceUs) {
+    final shown = ref.read(editorProvider(widget.projectId)).shown;
+    for (final (i, c) in shown.clips.indexed) {
+      final own = c.id == _whole.id || c.id.startsWith('${_whole.id}/');
+      if (own && sourceUs >= c.inUs && sourceUs <= c.outUs) {
+        return shown.clipStartUs(i) + ((sourceUs - c.inUs) / c.speed).round();
+      }
+    }
+    return shown.clipStartUs(_index);
+  }
+
+  /// The playhead in the saved project.
+  int _now() {
+    final at = editor.preview.value.positionUs;
+    final shown = ref.read(editorProvider(widget.projectId)).shown;
+    final content = shown.contentAt(at);
+    if (content == null) return at;
+    final own =
+        content.clip.id == _whole.id ||
+        content.clip.id.startsWith('${_whole.id}/');
+    return own ? _projectUs(content.sourceUs) : at;
+  }
+
+  /// Starts with two seconds from the playhead.
+  void _choosePart() {
+    final clip = _whole;
+    _partOf = _index;
+    final int at = _sourceUs(_now())
+        .clamp(clip.inUs, math.max(clip.inUs, clip.outUs - 500000));
+    _from = at;
+    _to = math.min(clip.outUs, at + (2000000 * clip.speed).round());
+  }
+
+  void _mark() => _edit.showRange(
+    part ? (start: _shownUs(_from), end: _shownUs(_to)) : null,
+  );
+
+  void _showPart() {
+    showPart();
+    _mark();
+  }
+
+  /// Goes back to the whole clip when another one is chosen.
+  void watchClip() => ref.listen(
+    editorProvider(widget.projectId).select((s) => s.selected),
+    (_, now) {
+      if (!part || now == _partOf) return;
+      editor.discardDraft();
+      setState(_choosePart);
+      _mark();
+    },
+  );
+
+  List<Widget> partControls(String whole) {
+    final start = _saved.clipStartUs(_index);
+    return [
+      ChoiceRow(
+        label: 'Change',
+        options: {false: whole, true: 'A part of it'},
+        value: part,
+        onChanged: (v) {
+          if (v == part) return;
+          editor.discardDraft();
+          setState(() {
+            part = v;
+            if (v) _choosePart();
+          });
+          _mark();
+        },
+      ),
+      if (part)
+        PartFields(
+          startUs: _projectUs(_from),
+          endUs: _projectUs(_to),
+          minUs: start,
+          maxUs: start + _whole.durationUs,
+          now: _now,
+          onChanged: (from, to, {required atEnd}) {
+            setState(() {
+              _from = _sourceUs(from).clamp(_whole.inUs, _whole.outUs);
+              _to = _sourceUs(to).clamp(_whole.inUs, _whole.outUs);
+            });
+            _showPart();
+            editor.seek(atEnd ? _shownUs(_to) - 40000 : _shownUs(_from));
+          },
+        ),
+    ];
+  }
+}
+
 class SpeedPanel extends _Panel {
   const SpeedPanel(super.projectId, {super.key, required super.onClose});
   @override
   ConsumerState<SpeedPanel> createState() => _SpeedPanelState();
 }
 
-class _SpeedPanelState extends ConsumerState<SpeedPanel> with _Editing {
+class _SpeedPanelState extends ConsumerState<SpeedPanel> with _Editing, _Parts {
   bool _all = false;
+  double _speed = 1;
 
   static String _label(double v) =>
       '${v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '')}×';
 
   @override
+  void showPart() {
+    if (_speed == _whole.speed) return editor.discardDraft();
+    try {
+      editor.tryOut(_saved.withPartSpeed(_index, _from, _to, _speed));
+    } on EditException catch (e) {
+      editor.discardDraft();
+      showMessage(context, e.message);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    watchClip();
     final s = state;
-    final speed = s.clip.speed;
-    void set(double v) => change((c) => c.copyWith(speed: v), all: _all);
+    final speed = part ? _speed : s.clip.speed;
+    void set(double v) {
+      if (!part) return change((c) => c.copyWith(speed: v), all: _all);
+      setState(() => _speed = v);
+      _showPart();
+    }
+
     return ToolPanel(
       title: 'Speed',
       hint: 'Voices keep their natural pitch.',
       onClose: widget.onClose,
       onApply: s.draft == null ? null : editor.applyDraft,
       children: [
+        ...partControls('The whole clip'),
         ChoiceRow(
           label: 'Common speeds',
           options: {
@@ -263,14 +411,15 @@ class _SpeedPanelState extends ConsumerState<SpeedPanel> with _Editing {
           format: _label,
           onChanged: set,
         ),
-        _AllClips(
-          count: s.doc.clips.length,
-          value: _all,
-          onChanged: (v) {
-            setState(() => _all = v);
-            set(speed);
-          },
-        ),
+        if (!part)
+          _AllClips(
+            count: s.doc.clips.length,
+            value: _all,
+            onChanged: (v) {
+              setState(() => _all = v);
+              set(speed);
+            },
+          ),
       ],
     );
   }
@@ -282,26 +431,48 @@ class VolumePanel extends _Panel {
   ConsumerState<VolumePanel> createState() => _VolumePanelState();
 }
 
-class _VolumePanelState extends ConsumerState<VolumePanel> with _Editing {
+class _VolumePanelState extends ConsumerState<VolumePanel>
+    with _Editing, _Parts {
   bool _all = false;
+
+  /// Multiplies the clip's volume in the chosen part.
+  double _volume = .5;
+  int _fadeUs = 50000;
+
+  static String _label(double v) => v == 0 ? 'Muted' : '${(v * 100).round()}%';
+
+  @override
+  void showPart() => change(
+    (c) => c.withLevel(
+      Level(startUs: _from, endUs: _to, volume: _volume, fadeUs: _fadeUs),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
+    watchClip();
     final s = state;
-    final volume = s.clip.volume;
-    void set(double v) => change((c) => c.copyWith(volume: v), all: _all);
+    final volume = part ? _volume : s.clip.volume;
+    void set(double v) {
+      if (!part) return change((c) => c.copyWith(volume: v), all: _all);
+      setState(() => _volume = v);
+      _showPart();
+    }
+
+    final saved = _whole;
     return ToolPanel(
       title: 'Volume',
       onClose: widget.onClose,
       onApply: s.draft == null ? null : editor.applyDraft,
       children: [
+        ...partControls('The whole clip'),
         LabeledSlider(
-          label: 'Volume',
+          label: part ? 'Volume of this part' : 'Volume',
           value: volume,
           min: 0,
           max: 2,
           divisions: 40,
-          format: (v) => v == 0 ? 'Muted' : '${(v * 100).round()}%',
+          format: _label,
           onChanged: set,
         ),
         if (volume > 1)
@@ -309,22 +480,155 @@ class _VolumePanelState extends ConsumerState<VolumePanel> with _Editing {
             'Loud parts may distort above 100%.',
             style: context.text.bodySmall,
           ),
+        if (part)
+          LabeledSlider(
+            label: 'Fade at its edges',
+            value: _fadeUs.toDouble(),
+            min: 0,
+            max: kMaxLevelFadeUs.toDouble(),
+            divisions: 25,
+            format: easeText,
+            onChanged: (v) {
+              setState(() => _fadeUs = v.round());
+              _showPart();
+            },
+          ),
         OutlinedButton.icon(
           onPressed: () => set(volume == 0 ? 1 : 0),
           icon: Icon(volume == 0 ? Icons.volume_up : Icons.volume_off),
           label: Text(volume == 0 ? 'Unmute' : 'Mute'),
         ),
-        _AllClips(
-          count: s.doc.clips.length,
-          value: _all,
-          onChanged: (v) {
-            setState(() => _all = v);
-            set(volume);
-          },
-        ),
+        if (!part && saved.levels.isNotEmpty) ...[
+          Text('Parts with their own volume', style: context.text.bodySmall),
+          for (final l in s.clip.levels)
+            if (l.endUs > saved.inUs && l.startUs < saved.outUs)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${timecode(_projectUs(math.max(l.startUs, saved.inUs)), tenths: true)}'
+                      ' – '
+                      '${timecode(_projectUs(math.min(l.endUs, saved.outUs)), tenths: true)}'
+                      ' · ${_label(l.volume)}',
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Remove this change',
+                    onPressed: () {
+                      final left = [
+                        for (final o in s.clip.levels)
+                          if (o != l) o,
+                      ];
+                      final volume = s.clip.volume;
+                      change((c) => c.copyWith(levels: left, volume: volume));
+                    },
+                    icon: const Icon(Icons.delete_outline),
+                  ),
+                ],
+              ),
+        ],
+        if (!part)
+          _AllClips(
+            count: s.doc.clips.length,
+            value: _all,
+            onChanged: (v) {
+              setState(() => _all = v);
+              set(volume);
+            },
+          ),
       ],
     );
   }
+}
+
+/// Takes a part out of the project in one step, also across clips.
+class CutPanel extends _Panel {
+  const CutPanel(super.projectId, {super.key, required super.onClose});
+  @override
+  ConsumerState<CutPanel> createState() => _CutPanelState();
+}
+
+class _CutPanelState extends ConsumerState<CutPanel> with _Editing {
+  late final MarkEdit _edit;
+  late final EditDoc _doc = ref.read(editorProvider(widget.projectId)).doc;
+  late int _start, _end;
+  bool _result = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _edit = ref.read(markEditProvider(widget.projectId));
+    final total = _doc.durationUs;
+    _start = editor.preview.value.positionUs.clamp(
+      0,
+      math.max(0, total - 500000),
+    );
+    _end = math.min(total, _start + 2000000);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _show();
+    });
+  }
+
+  @override
+  void dispose() {
+    final edit = _edit;
+    WidgetsBinding.instance.addPostFrameCallback((_) => edit.showRange(null));
+    super.dispose();
+  }
+
+  void _show() {
+    _edit.showRange(_result ? null : (start: _start, end: _end));
+    if (!_result) return editor.discardDraft();
+    try {
+      editor.tryOut(_doc.withoutRange(_start, _end));
+    } on EditException catch (e) {
+      setState(() => _result = false);
+      _edit.showRange((start: _start, end: _end));
+      showMessage(context, e.message);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ToolPanel(
+    title: 'Cut a part',
+    hint: _result
+        ? 'This is how it plays without the part.'
+        : 'Removes the part marked in the timeline. What follows moves up.',
+    action: 'Cut ${timecode(_end - _start, tenths: true)}',
+    onClose: widget.onClose,
+    onApply: () {
+      final next = _doc.withoutRange(_start, _end);
+      editor.apply(next, atUs: math.min(_start, next.durationUs - 1));
+    },
+    children: [
+      ChoiceRow(
+        label: 'Preview',
+        options: const {false: 'Choose the part', true: 'Result'},
+        value: _result,
+        onChanged: (v) {
+          setState(() => _result = v);
+          _show();
+          if (v) editor.seek(math.max(0, _start - 1000000));
+        },
+      ),
+      if (!_result)
+        PartFields(
+          startUs: _start,
+          endUs: _end,
+          minUs: 0,
+          maxUs: _doc.durationUs,
+          now: () => editor.preview.value.positionUs,
+          onChanged: (start, end, {required atEnd}) {
+            setState(() {
+              _start = start;
+              _end = end;
+            });
+            _show();
+            editor.seek(atEnd ? end : start);
+          },
+        ),
+    ],
+  );
 }
 
 class SoundPanel extends _Panel {

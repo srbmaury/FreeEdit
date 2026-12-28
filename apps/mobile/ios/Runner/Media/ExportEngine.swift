@@ -57,7 +57,7 @@ final class ExportEngine {
     }
     request = next
     status = ExportStatus(
-      projectId: next.projectId, audioOnly: next.audioOnly, event: ExportEvent(jobId: next.jobId, phase: .encoding))
+      projectId: next.projectId, audioOnly: next.audioOnly, wav: next.wav, event: ExportEvent(jobId: next.jobId, phase: .encoding))
     UIApplication.shared.isIdleTimerDisabled = true
     run(next)
   }
@@ -161,7 +161,8 @@ final class ExportEngine {
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     var retain = false
     defer { if !retain { try? FileManager.default.removeItem(at: dir) } }
-    let bytes = (request.videoBitrate + 192_000) / 8 * request.expectedDurationUs / 1_000_000
+    let sound: Int64 = request.wav ? 1_728_000 : 192_000
+    let bytes = (request.videoBitrate + sound) / 8 * request.expectedDurationUs / 1_000_000
     // The file briefly exists twice while it is copied to Photos.
     if MediaHostImpl.freeSpace() < bytes * 2 + 50_000_000 {
       throw mediaError("storage", "There isn’t enough free storage for this export.")
@@ -203,8 +204,8 @@ final class ExportEngine {
     let reader = try AVAssetReader(asset: built.composition)
     let total = CMTime(microseconds: built.durationUs)
     reader.timeRange = CMTimeRange(start: .zero, duration: total)
-    let writer = try AVAssetWriter(outputURL: file, fileType: request.audioOnly ? .m4a : .mp4)
-    writer.shouldOptimizeForNetworkUse = true
+    let writer = try AVAssetWriter(outputURL: file, fileType: request.wav ? .wav : request.audioOnly ? .m4a : .mp4)
+    writer.shouldOptimizeForNetworkUse = !request.wav
     var pumps: [Pump] = []
 
     if let composition = built.videoComposition {
@@ -245,10 +246,16 @@ final class ExportEngine {
       output.alwaysCopiesSampleData = false
       let input = AVAssetWriterInput(
         mediaType: .audio,
-        outputSettings: [
-          AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
-          AVEncoderBitRateKey: 192_000,
-        ])
+        outputSettings: request.wav
+          ? [
+            AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
+            AVLinearPCMBitDepthKey: 16, AVLinearPCMIsFloatKey: false, AVLinearPCMIsBigEndianKey: false,
+            AVLinearPCMIsNonInterleaved: false,
+          ]
+          : [
+            AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 48_000, AVNumberOfChannelsKey: 2,
+            AVEncoderBitRateKey: 192_000,
+          ])
       pumps.append(Pump(output, input))
     }
     guard !pumps.isEmpty else { throw mediaError("invalid", "This edit can’t be exported.") }

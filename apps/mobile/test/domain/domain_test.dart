@@ -1,9 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:freeedit/domain/drawing.dart';
 import 'package:freeedit/domain/format.dart';
 import 'package:freeedit/domain/history.dart';
 import 'package:freeedit/domain/icons.dart';
+import 'package:freeedit/domain/levels.dart';
 import 'package:freeedit/domain/project.dart';
 import 'package:freeedit/domain/silence.dart';
 import 'package:freeedit/domain/srt.dart';
@@ -520,5 +522,244 @@ void main() {
     expect(parseTimecode('01:02.5'), 62500000);
     expect(parseTimecode('1:99'), null);
     expect(parseTimecode('abc'), null);
+  });
+
+  test('a part of a clip gets its own volume', () {
+    final clip = two().clips.first.copyWith(inUs: 1 * s, outUs: 9 * s);
+    expect(clip.envelope, isEmpty);
+    final quiet = clip
+        .copyWith(speed: 2)
+        .withLevel(
+          const Level(startUs: 3 * s, endUs: 5 * s, volume: 0, fadeUs: 250000),
+        );
+    // In the time of the clip as it plays, which is twice as fast.
+    expect(quiet.envelope, [
+      0, 1, 1 * s, 1, 1250000, 0, 1750000, 0, 2 * s, 1, 4 * s, 1, //
+    ]);
+    // A new part replaces what it covers, and touching parts blend directly.
+    final both = quiet.withLevel(
+      const Level(startUs: 4 * s, endUs: 9 * s, volume: 2, fadeUs: 0),
+    );
+    expect(both.levels.map((l) => (l.startUs, l.endUs, l.volume)), [
+      (3 * s, 4 * s, 0),
+      (4 * s, 9 * s, 2),
+    ]);
+    expect(both.envelope.last, 2);
+    expect(both.envelope[both.envelope.length - 2], 4 * s);
+    // A part that was trimmed away no longer counts.
+    expect(quiet.copyWith(inUs: 6 * s).envelope, isEmpty);
+    // Starting inside a part starts at its volume.
+    expect(quiet.copyWith(inUs: 4 * s).envelope.take(2), [0, 0]);
+  });
+
+  test('a part of a clip gets its own speed', () {
+    final doc = two().withPartSpeed(0, 2 * s, 6 * s, 2);
+    expect(doc.clips.map((c) => (c.inUs, c.outUs, c.speed)), [
+      (0, 2 * s, 1),
+      (2 * s, 6 * s, 2),
+      (6 * s, 10 * s, 1),
+      (0, 6 * s, 1),
+    ]);
+    expect(doc.durationUs, 14 * s);
+    expect({for (final c in doc.clips) c.id}, hasLength(4));
+    // What would be too short for a clip of its own joins the part.
+    expect(two().withPartSpeed(0, 50000, 10 * s, 2).clips.map((c) => c.speed), [
+      2,
+      1,
+    ]);
+    expect(
+      () => two().withPartSpeed(0, s, s + 200000, 4),
+      throwsA(isA<EditException>()),
+    );
+  });
+
+  test('a range is cut across clips', () {
+    const after = TextItem(id: 't', text: 'x', startUs: 13 * s, endUs: 14 * s);
+    const inside = TextItem(id: 'u', text: 'y', startUs: 9 * s, endUs: 11 * s);
+    final doc = two()
+        .copyWith(texts: const [inside, after])
+        .withoutRange(8 * s, 12 * s);
+    expect(doc.clips.map((c) => (c.inUs, c.outUs)), [
+      (0, 8 * s),
+      (2 * s, 6 * s),
+    ]);
+    expect(doc.texts.map((t) => (t.id, t.startUs, t.endUs)), [
+      ('t', 9 * s, 10 * s),
+    ]);
+    // Whole clips can go, but not all of them.
+    expect(two().withoutRange(0, 10 * s).clips.single.sourceId, 'b');
+    expect(() => two().withoutRange(0, 16 * s), throwsA(isA<EditException>()));
+    // Twice as fast, so twice as much of the recording.
+    final fast = two().updateClip(0, (c) => c.copyWith(speed: 2));
+    expect(fast.withoutRange(1 * s, 2 * s).clips[1].inUs, 4 * s);
+  });
+
+  test('pauses are cut from several clips at once', () {
+    final doc = two().removeFromClips({
+      0: [(start: 1 * s, end: 2 * s), (start: 4 * s, end: 5 * s)],
+      1: [(start: 0, end: 3 * s)],
+    });
+    expect(doc.clips, hasLength(4));
+    expect(doc.durationUs, 11 * s);
+  });
+
+  test('shapes become one drawing and come apart again', () {
+    const aspect = 16 / 9;
+    Mark box(String id, double x, {double turned = 0}) => Mark(
+      id: id,
+      kind: MarkKind.box,
+      startUs: 0,
+      endUs: s,
+      x: x,
+      w: .2,
+      h: .2,
+      rotation: turned,
+    );
+    (double, double) at(Mark m, Stroke stroke, int i) {
+      final (dx, dy) = turn(
+        (stroke.points[i * 2] - .5) * m.w,
+        (stroke.points[i * 2 + 1] - .5) * m.h,
+        m.rotation,
+        aspect,
+      );
+      return (m.x + dx, m.y + dy);
+    }
+
+    final other = box('b', .8).copyWith(endUs: 3 * s, fill: () => 0xFF00FF00);
+    final group = box('a', .2).joined([other], aspect);
+    expect((group.id, group.kind, group.endUs), ('a', MarkKind.drawing, 3 * s));
+    expect((group.strokes.length, group.fill), (2, 0xFF00FF00));
+    expect(group.canFill, true);
+    expect(group.x, closeTo(.5, 1e-9));
+    // Every corner is where it was.
+    final (x, y) = at(group, group.strokes.last, 0);
+    expect([x, y], [closeTo(.7, 1e-9), closeTo(.4, 1e-9)]);
+
+    // Still so when they were turned, and when the group is.
+    final turned = box('a', .2, turned: 90).joined([other], aspect);
+    final (tx, ty) = at(turned, turned.strokes.first, 0);
+    final (dx, dy) = turn(-.1, -.1, 90, aspect);
+    expect([tx, ty], [closeTo(.2 + dx, 1e-9), closeTo(.5 + dy, 1e-9)]);
+
+    var n = 0;
+    final parts = group.copyWith(rotation: 30).apart(aspect, () => 'new${n++}');
+    expect(parts.map((m) => m.id), ['a', 'new0']);
+    for (final (i, part) in parts.indexed) {
+      final (ax, ay) = at(group.copyWith(rotation: 30), group.strokes[i], 2);
+      final (bx, by) = at(part, part.strokes.single, 2);
+      expect([bx, by], [closeTo(ax, 1e-9), closeTo(ay, 1e-9)]);
+    }
+    expect(
+      () => group.joined([
+        group.copyWith(strokes: List.filled(kMaxStrokes, group.strokes.first)),
+      ], aspect),
+      throwsA(isA<EditException>()),
+    );
+  });
+
+  test('a look is copied without place, time or content', () {
+    const from = TextItem(
+      id: 'a',
+      text: 'A',
+      startUs: 0,
+      endUs: s,
+      y: .1,
+      size: .15,
+      color: 0xFF112233,
+      font: TextFont.serif,
+      box: TextBox.light,
+    );
+    const to = TextItem(id: 'b', text: 'B', startUs: s, endUs: 2 * s, y: .7);
+    final text = to.styled(from);
+    expect((text.id, text.text, text.startUs, text.y), ('b', 'B', s, .7));
+    expect(
+      (text.size, text.font, text.box),
+      (.15, TextFont.serif, TextBox.light),
+    );
+    const arrow = Mark(id: 'm', kind: MarkKind.arrow, startUs: 0, endUs: s);
+    final box = const Mark(
+      id: 'n',
+      kind: MarkKind.box,
+      startUs: 0,
+      endUs: s,
+      w: .7,
+    ).styled(arrow.copyWith(color: 0xFF010203, rotation: 45, opacity: .3));
+    expect(
+      (box.kind, box.w, box.color, box.rotation, box.opacity),
+      (MarkKind.box, .7, 0xFF010203, 45, .3),
+    );
+  });
+
+  test('finer looks and movement survive saving and reach the engine', () {
+    final doc = two().copyWith(
+      clips: [
+        two().clips.first.withLevel(
+          const Level(startUs: s, endUs: 2 * s, volume: .5),
+        ),
+      ],
+      texts: const [
+        TextItem(
+          id: 't',
+          text: 'Hi',
+          startUs: 0,
+          endUs: s,
+          font: TextFont.mono,
+          box: TextBox.light,
+          motion: Motion(dx: .1, dy: -.2, from: 2, to: 3),
+        ),
+      ],
+      marks: [
+        const Mark(
+          id: 'm',
+          kind: MarkKind.circle,
+          startUs: 0,
+          endUs: 4 * s,
+          opacity: .4,
+          rotation: -30,
+          motion: MarkMotion.move,
+          moveX: .1,
+          zoomTo: 2,
+          easeUs: 1200000,
+          fillUri: 'file:///fill.png',
+        ),
+        const Mark(id: 'l', kind: MarkKind.spotlight, startUs: 0, endUs: s),
+      ],
+      zooms: const [Zoom(id: 'z', startUs: 0, endUs: 4 * s, easeUs: 0)],
+      background: () => const Background(
+        mode: BackgroundMode.image,
+        uri: kStudioUri,
+        area: Crop(.5, .5, .5, .5),
+      ),
+    );
+    final again = EditDoc.fromJson(
+      (jsonDecode(jsonEncode(doc.toJson())) as Map).cast<String, Object?>(),
+    );
+    expect(jsonEncode(again.toJson()), jsonEncode(doc.toJson()));
+    // Only pictures of the user's own are files to look after.
+    expect(doc.uris, contains('file:///fill.png'));
+    expect(doc.uris, isNot(contains(kStudioUri)));
+
+    final plan = MediaEngine.plan(again);
+    expect(plan.clips.first.envelope, isNotEmpty);
+    final text = plan.texts.single;
+    expect((text.font, text.box), ('mono', 'light'));
+    expect(
+      (text.moveX, text.moveY, text.zoomFrom, text.zoomTo),
+      (.1, -.2, 2, 3),
+    );
+    final mark = plan.marks.first;
+    expect((mark.opacity, mark.rotation, mark.zoomTo), (.4, -30, 2));
+    expect((mark.fill, mark.fillUri), (null, 'file:///fill.png'));
+    expect(plan.marks.last.opacity, kSpotlightDim);
+    expect(plan.background!.areaX, .5);
+  });
+
+  test('older projects look the same', () {
+    Map<String, Object?> text({required bool dark}) => {
+      ...const TextItem(id: 't', text: 'x', startUs: 0, endUs: s).toJson(),
+      'background': dark,
+    }..removeWhere((k, _) => k == 'box' || k == 'font' || k == 'motion');
+    expect(TextItem.fromJson(text(dark: true)).box, TextBox.dark);
+    expect(TextItem.fromJson(text(dark: false)).box, TextBox.none);
   });
 }
