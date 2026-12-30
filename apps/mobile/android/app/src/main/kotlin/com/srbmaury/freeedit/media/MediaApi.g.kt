@@ -1904,6 +1904,8 @@ interface MediaHost {
   fun exportStatus(): ExportStatus?
   fun clearExport()
   fun share(uri: String, mimeType: String)
+  /** Offers [text] to other apps, such as a link to this app. */
+  fun shareText(text: String)
   fun open(uri: String, mimeType: String)
   fun freeBytes(): Long
   /** Such as "1.2.0 (7)", to put in a problem report. */
@@ -2363,6 +2365,24 @@ interface MediaHost {
             val mimeTypeArg = args[1] as String
             val wrapped: List<Any?> = try {
               api.share(uriArg, mimeTypeArg)
+              listOf(null)
+            } catch (exception: Throwable) {
+              MediaApiPigeonUtils.wrapError(exception)
+            }
+            reply.reply(wrapped)
+          }
+        } else {
+          channel.setMessageHandler(null)
+        }
+      }
+      run {
+        val channel = BasicMessageChannel<Any?>(binaryMessenger, "dev.flutter.pigeon.freeedit.MediaHost.shareText$separatedMessageChannelSuffix", codec)
+        if (api != null) {
+          channel.setMessageHandler { message, reply ->
+            val args = message as List<Any?>
+            val textArg = args[0] as String
+            val wrapped: List<Any?> = try {
+              api.shareText(textArg)
               listOf(null)
             } catch (exception: Throwable) {
               MediaApiPigeonUtils.wrapError(exception)

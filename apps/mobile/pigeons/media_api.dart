@@ -590,6 +590,9 @@ abstract class MediaHost {
   void clearExport();
 
   void share(String uri, String mimeType);
+
+  /// Offers [text] to other apps, such as a link to this app.
+  void shareText(String text);
   void open(String uri, String mimeType);
 
   int freeBytes();

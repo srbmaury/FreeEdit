@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -119,6 +120,30 @@ class SettingsScreen extends ConsumerWidget {
             ),
           const SizedBox(height: 16),
           const Divider(),
+          // The app is only in Google Play so far.
+          if (defaultTargetPlatform == TargetPlatform.android) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Share FreeEdit'),
+              trailing: const Icon(Icons.share_outlined, size: 18),
+              onTap: () async {
+                try {
+                  await ref.read(mediaProvider).host.shareText(kShareText);
+                } catch (_) {
+                  if (context.mounted) {
+                    showMessage(context, 'FreeEdit couldn’t be shared.');
+                  }
+                }
+              },
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Rate FreeEdit'),
+              subtitle: const Text('Opens Google Play'),
+              trailing: const Icon(Icons.open_in_new, size: 18),
+              onTap: () => _open(context, kPlayUrl),
+            ),
+          ],
           if (kSupportEmail.isNotEmpty)
             ListTile(
               contentPadding: EdgeInsets.zero,

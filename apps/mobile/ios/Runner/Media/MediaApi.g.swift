@@ -1908,6 +1908,8 @@ protocol MediaHost {
   func exportStatus() throws -> ExportStatus?
   func clearExport() throws
   func share(uri: String, mimeType: String) throws
+  /// Offers [text] to other apps, such as a link to this app.
+  func shareText(text: String) throws
   func open(uri: String, mimeType: String) throws
   func freeBytes() throws -> Int64
   /// Such as "1.2.0 (7)", to put in a problem report.
@@ -2321,6 +2323,22 @@ class MediaHostSetup {
       }
     } else {
       shareChannel.setMessageHandler(nil)
+    }
+    /// Offers [text] to other apps, such as a link to this app.
+    let shareTextChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.shareText\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
+    if let api = api {
+      shareTextChannel.setMessageHandler { message, reply in
+        let args = message as! [Any?]
+        let textArg = args[0] as! String
+        do {
+          try api.shareText(text: textArg)
+          reply(wrapResult(nil))
+        } catch {
+          reply(wrapError(error))
+        }
+      }
+    } else {
+      shareTextChannel.setMessageHandler(nil)
     }
     let openChannel = FlutterBasicMessageChannel(name: "dev.flutter.pigeon.freeedit.MediaHost.open\(channelSuffix)", binaryMessenger: binaryMessenger, codec: codec)
     if let api = api {

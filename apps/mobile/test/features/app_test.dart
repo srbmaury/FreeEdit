@@ -147,6 +147,9 @@ class FakeHost extends MediaHost {
   Future<ExportStatus?> exportStatus() async => status;
   @override
   Future<void> clearExport() async => status = null;
+  final shared = <String>[];
+  @override
+  Future<void> shareText(String text) async => shared.add(text);
   @override
   Future<int> freeBytes() async => free;
   @override
@@ -2001,6 +2004,27 @@ void main() {
     GoRouter.of(tester.element(find.byType(Scaffold).first)).go('/settings');
     await tester.pumpAndSettle();
   }
+
+  testWidgets('settings share the app and open its Play page', (tester) async {
+    final opened = <String>[];
+    const launcher = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (
+      call,
+    ) async {
+      opened.add((call.arguments as Map)['url'] as String);
+      return true;
+    });
+    await start(tester);
+    await openSettings(tester);
+    await tester.scrollUntilVisible(find.text('Rate FreeEdit'), 200);
+    await tester.tap(find.text('Share FreeEdit'));
+    await tester.pumpAndSettle();
+    expect(host.shared.single, contains(kPlayUrl));
+    await tester.tap(find.text('Rate FreeEdit'));
+    await tester.pumpAndSettle();
+    expect(opened, [kPlayUrl]);
+    await finish(tester);
+  });
 
   testWidgets('the ad-free subscription is bought and kept', (tester) async {
     await start(tester);

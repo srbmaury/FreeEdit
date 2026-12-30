@@ -172,10 +172,15 @@ final class MediaHostImpl: MediaHost {
   func clearExport() throws { ExportEngine.shared.clear() }
 
   func share(uri: String, mimeType: String) throws {
-    let file = try MediaFiles.existing(uri)
+    showShareSheet(try MediaFiles.existing(uri))
+  }
+
+  func shareText(text: String) throws { showShareSheet(text) }
+
+  private func showShareSheet(_ item: Any) {
     DispatchQueue.main.async {
       guard let top = MediaPickers.top else { return }
-      let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+      let sheet = UIActivityViewController(activityItems: [item], applicationActivities: nil)
       // iPads show it as a bubble, which needs a place to point at.
       sheet.popoverPresentationController?.sourceView = top.view
       sheet.popoverPresentationController?.sourceRect = CGRect(
