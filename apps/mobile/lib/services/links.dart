@@ -32,6 +32,15 @@ Future<bool> openLink(String url) async {
   }
 }
 
+/// The app's page in Google Play, where people install and rate it.
+const kPlayUrl =
+    'https://play.google.com/store/apps/details?id=com.srbmaury.freeedit';
+
+/// What "Share FreeEdit" sends. People can change it in the app they pick.
+const kShareText =
+    'I edit videos on my phone with FreeEdit. No watermark, and videos are '
+    'never uploaded: $kPlayUrl';
+
 const kSourceUrl = 'https://github.com/srbmaury/FreeEdit';
 const kIssuesUrl = '$kSourceUrl/issues';
 const kTermsUrl = 'https://freeedit.srbmaury.com/terms.html';

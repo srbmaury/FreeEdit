@@ -289,6 +289,14 @@ class MediaHostImpl(
         launch(Intent.createChooser(send, null))
     }
 
+    override fun shareText(text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        launch(Intent.createChooser(send, null))
+    }
+
     override fun open(uri: String, mimeType: String) = launch(
         Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(Uri.parse(uri), mimeType)

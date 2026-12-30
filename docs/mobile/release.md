@@ -9,7 +9,7 @@
 - [ ] Consent message set up in AdMob.
 - [ ] Native ad unit set to image ads only. The compact ad is too small for video, and Google's checker warns about it.
 - [ ] Privacy policy published from [the draft](store/privacy-policy.md), and [the Play forms](store/play-console.md) checked and submitted.
-- [ ] Ad-free subscription `ad_free` created at ₹9 a month and tested with a licence tester. No real purchase has been tested yet.
+- [ ] Optional, not needed for launch: ad-free subscription `ad_free` created at ₹9 a month and tested with a licence tester. The owner put it off because a payments profile shows their legal address on Google Play. No real purchase has been tested yet.
 - [ ] Foreground service declaration in Play Console: media processing (Android 15 and newer) and data sync (older versions), both for exporting a video the user started. Play asks for a short video of it.
 - [ ] `app-ads.txt` on the developer website.
 - [ ] [Store listing](store/store-listing.md), feature graphic, screenshots and support address.
